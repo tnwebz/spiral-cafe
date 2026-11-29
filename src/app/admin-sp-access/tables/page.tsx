@@ -241,13 +241,27 @@ export default function AdminTablesPage() {
     fetchTakeaways();
     fetchPrivateOrders();
 
-    // Fast polling every 5s for live table, transfer, takeaway, and private order updates
+    // Smart periodic fallback poll (runs every 25s, pauses when screen is idle/tab is hidden)
     const pollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       fetchTables(true);
       fetchTransfers();
       fetchTakeaways();
       fetchPrivateOrders();
-    }, 5000);
+    }, 25000);
+
+    // Instant resync when tab is brought back into focus
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        fetchTables(true);
+        fetchTransfers();
+        fetchTakeaways();
+        fetchPrivateOrders();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
 
     // Listen to Supabase Realtime for instant order changes
     const supabase = getSupabaseBrowserClient();
@@ -267,6 +281,9 @@ export default function AdminTablesPage() {
 
     return () => {
       clearInterval(pollTimer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
       supabase.removeChannel(channel);
     };
   }, [fetchTables, fetchTransfers, fetchTakeaways, fetchPrivateOrders]);

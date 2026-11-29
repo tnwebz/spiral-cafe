@@ -111,8 +111,26 @@ export default function PrivateOrderPage() {
 
   useEffect(() => {
     fetchTables();
-    const interval = setInterval(fetchTables, 8000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchTables();
+    }, 25000);
+
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        fetchTables();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibility);
+      }
+    };
   }, [fetchTables]);
 
   // Derived current selected table metadata
