@@ -54,8 +54,9 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedWorker, setSelectedWorker] = useState("spiral-cafe2");
-  const [period, setPeriod] = useState("24h");
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [period, setPeriod] = useState<"today" | "yesterday" | "7d" | "30d" | "custom">("today");
+  const [customDate, setCustomDate] = useState<string>("");
+  const [autoRefresh, setAutoRefresh] = useState(false); // Default to Manual Refresh only (no repeated automatic polling)
   const [countdown, setCountdown] = useState(60);
   const [activeTab, setActiveTab] = useState<"invocations" | "subrequests" | "performance" | "errors" | "quota">("invocations");
 
@@ -69,6 +70,9 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
         const query = new URLSearchParams({
           period,
           worker: selectedWorker,
+          ...(period === "custom" && customDate
+            ? { customStart: customDate, customEnd: customDate }
+            : {}),
         });
 
         const res = await fetch(`/api/admin/data-management/workers-analytics?${query.toString()}`);
@@ -84,7 +88,7 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
         setRefreshing(false);
       }
     },
-    [period, selectedWorker, onNotify]
+    [period, selectedWorker, customDate, onNotify]
   );
 
   useEffect(() => {
@@ -307,46 +311,89 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
             <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
           </div>
 
-          {/* Time Filter Pills */}
+          {/* Time Filter Pills: Today, Yesterday, 7 Days, 30 Days, Specific Date */}
           <div className="flex items-center bg-zinc-100 p-1 rounded-xl">
-            {(["1h", "6h", "24h", "7d", "30d"] as const).map((p) => (
+            {(
+              [
+                { id: "today", label: "Today" },
+                { id: "yesterday", label: "Yesterday" },
+                { id: "7d", label: "7 Days" },
+                { id: "30d", label: "30 Days" },
+              ] as const
+            ).map((p) => (
               <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={`px-2.5 py-1 text-xs font-bold font-heading rounded-lg transition-all cursor-pointer ${
-                  period === p
+                key={p.id}
+                onClick={() => setPeriod(p.id)}
+                className={`px-3 py-1 text-xs font-bold font-heading rounded-lg transition-all cursor-pointer ${
+                  period === p.id
                     ? "bg-white text-[#2C1710] shadow-2xs"
                     : "text-zinc-500 hover:text-zinc-900"
                 }`}
               >
-                {p}
+                {p.label}
               </button>
             ))}
+
+            {/* Specific Date Picker */}
+            <div className="relative pl-1">
+              <input
+                type="date"
+                value={customDate}
+                onChange={(e) => {
+                  setCustomDate(e.target.value);
+                  setPeriod("custom");
+                }}
+                className={`text-xs font-heading font-bold rounded-lg px-2 py-1 border transition-all cursor-pointer focus:outline-none ${
+                  period === "custom"
+                    ? "bg-white text-[#2C1710] border-zinc-300 shadow-2xs"
+                    : "bg-transparent text-zinc-500 border-transparent hover:text-zinc-900"
+                }`}
+                title="Select Specific Calendar Day"
+              />
+            </div>
           </div>
 
           {/* Manual Refresh Button */}
           <button
             onClick={() => fetchTelemetry(true)}
             disabled={refreshing}
-            className="p-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-xl transition-all cursor-pointer disabled:opacity-50"
-            title="Refresh Cloudflare Telemetry"
+            className="px-3 py-1.5 bg-[#2C1710] hover:bg-[#3B1220] text-white rounded-xl text-xs font-bold font-heading flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 shadow-2xs"
+            title="Refresh Latest Telemetry"
           >
-            <RefreshCw size={14} className={refreshing ? "animate-spin text-[#CA340A]" : ""} />
+            <RefreshCw size={13} className={refreshing ? "animate-spin text-amber-400" : ""} />
+            <span>{refreshing ? "Fetching..." : "Refresh"}</span>
           </button>
 
-          {/* Auto Refresh Toggle */}
+          {/* Auto Refresh Toggle (Manual by default) */}
           <button
             onClick={() => setAutoRefresh(!autoRefresh)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold font-heading flex items-center gap-1.5 border transition-all cursor-pointer ${
               autoRefresh
                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : "bg-zinc-100 text-zinc-500 border-zinc-200"
+                : "bg-zinc-100 text-zinc-500 border-zinc-200 hover:bg-zinc-200"
             }`}
-            title={autoRefresh ? "Pause 60s auto-refresh" : "Resume 60s auto-refresh"}
+            title={autoRefresh ? "Pause auto-refresh" : "Enable 60s auto-refresh"}
           >
             {autoRefresh ? <Pause size={12} /> : <Play size={12} />}
-            <span>{autoRefresh ? `${countdown}s` : "Paused"}</span>
+            <span>{autoRefresh ? `Live (${countdown}s)` : "Auto-Refresh Off"}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Active Time Window Status Banner */}
+      <div className="flex items-center justify-between bg-zinc-50 px-4 py-2.5 rounded-xl border border-zinc-200/70 text-xs">
+        <div className="flex items-center gap-2 text-zinc-700 font-medium">
+          <Calendar size={14} className="text-[#CA340A]" />
+          <span>
+            {period === "today" && "Viewing Today's metrics (12:00 AM IST – Current time)"}
+            {period === "yesterday" && "Viewing Yesterday's full day metrics (12:00 AM – 11:59 PM IST)"}
+            {period === "7d" && "Viewing Last 7 Calendar Days (aggregated)"}
+            {period === "30d" && "Viewing Last 30 Calendar Days (aggregated)"}
+            {period === "custom" && (customDate ? `Viewing Specific Day: ${customDate} (12:00 AM – 11:59 PM IST)` : "Pick a calendar date to view that specific day")}
+          </span>
+        </div>
+        <div className="text-[11px] text-zinc-400 font-mono">
+          Timezone: Asia/Kolkata (IST, UTC+5:30)
         </div>
       </div>
 

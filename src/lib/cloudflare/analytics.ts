@@ -39,8 +39,29 @@ export function getCloudflareConfig() {
   };
 }
 
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function getIstDateParts(d: Date = new Date()): { year: number; month: number; date: number } {
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  return {
+    year: ist.getUTCFullYear(),
+    month: ist.getUTCMonth(),
+    date: ist.getUTCDate(),
+  };
+}
+
+function createIstMidnight(year: number, month: number, date: number): Date {
+  const utcMs = Date.UTC(year, month, date, 0, 0, 0) - IST_OFFSET_MS;
+  return new Date(utcMs);
+}
+
+function createIstDayEnd(year: number, month: number, date: number): Date {
+  const utcMs = Date.UTC(year, month, date, 23, 59, 59, 999) - IST_OFFSET_MS;
+  return new Date(utcMs);
+}
+
 /**
- * Calculate time intervals for selected period
+ * Calculate time intervals for selected period (Aligned strictly with IST calendar days)
  */
 export function calculateTimeRange(
   period: string,
@@ -54,40 +75,101 @@ export function calculateTimeRange(
   totalSeconds: number;
 } {
   const now = new Date();
-  let currentEnd = new Date(now);
-  let currentStart = new Date(now);
+  const istNow = getIstDateParts(now);
+
+  let currentStart: Date;
+  let currentEnd: Date;
+  let previousStart: Date;
+  let previousEnd: Date;
 
   switch (period) {
-    case "1h":
+    case "today": {
+      // Strictly today: 12:00:00 AM IST to Current Time (or end of today)
+      currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date);
+      currentEnd = new Date(now);
+      previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 1);
+      previousEnd = new Date(currentEnd.getTime() - 24 * 60 * 60 * 1000);
+      break;
+    }
+    case "yesterday": {
+      // Strictly yesterday: 12:00:00 AM IST to 11:59:59 PM IST (Full 24h)
+      currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 1);
+      currentEnd = createIstDayEnd(istNow.year, istNow.month, istNow.date - 1);
+      previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 2);
+      previousEnd = createIstDayEnd(istNow.year, istNow.month, istNow.date - 2);
+      break;
+    }
+    case "1h": {
       currentStart = new Date(now.getTime() - 60 * 60 * 1000);
+      currentEnd = new Date(now);
+      previousEnd = new Date(currentStart);
+      previousStart = new Date(currentStart.getTime() - 60 * 60 * 1000);
       break;
-    case "6h":
+    }
+    case "6h": {
       currentStart = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+      currentEnd = new Date(now);
+      previousEnd = new Date(currentStart);
+      previousStart = new Date(currentStart.getTime() - 6 * 60 * 60 * 1000);
       break;
-    case "24h":
+    }
+    case "24h": {
+      // Rolling 24h
       currentStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      currentEnd = new Date(now);
+      previousEnd = new Date(currentStart);
+      previousStart = new Date(currentStart.getTime() - 24 * 60 * 60 * 1000);
       break;
-    case "7d":
-      currentStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    }
+    case "7d": {
+      // Last 7 full calendar days
+      currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 6);
+      currentEnd = new Date(now);
+      previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 13);
+      previousEnd = new Date(currentStart);
       break;
-    case "30d":
-      currentStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    }
+    case "30d": {
+      // Last 30 full calendar days
+      currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 29);
+      currentEnd = new Date(now);
+      previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 59);
+      previousEnd = new Date(currentStart);
       break;
-    case "custom":
-      if (customStart && customEnd) {
-        currentStart = new Date(customStart);
-        currentEnd = new Date(customEnd);
+    }
+    case "custom": {
+      if (customStart) {
+        const [sy, sm, sd] = customStart.split("-").map(Number);
+        if (customEnd && customEnd !== customStart) {
+          const [ey, em, ed] = customEnd.split("-").map(Number);
+          currentStart = createIstMidnight(sy, sm - 1, sd);
+          currentEnd = createIstDayEnd(ey, em - 1, ed);
+        } else {
+          // Single specific date chosen
+          currentStart = createIstMidnight(sy, sm - 1, sd);
+          currentEnd = createIstDayEnd(sy, sm - 1, sd);
+        }
+        const spanMs = currentEnd.getTime() - currentStart.getTime();
+        previousEnd = new Date(currentStart);
+        previousStart = new Date(currentStart.getTime() - spanMs);
       } else {
-        currentStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date);
+        currentEnd = new Date(now);
+        previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 1);
+        previousEnd = new Date(currentEnd.getTime() - 24 * 60 * 60 * 1000);
       }
       break;
-    default:
-      currentStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    }
+    default: {
+      currentStart = createIstMidnight(istNow.year, istNow.month, istNow.date);
+      currentEnd = new Date(now);
+      previousStart = createIstMidnight(istNow.year, istNow.month, istNow.date - 1);
+      previousEnd = new Date(currentEnd.getTime() - 24 * 60 * 60 * 1000);
+      break;
+    }
   }
 
-  const durationMs = currentEnd.getTime() - currentStart.getTime();
-  const previousEnd = new Date(currentStart);
-  const previousStart = new Date(currentStart.getTime() - durationMs);
+  const durationMs = Math.max(1000, currentEnd.getTime() - currentStart.getTime());
   const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
 
   return {
