@@ -15,6 +15,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { bestSellingItems } from "@/data/menu";
+import { getOptimizedImageUrl } from "@/lib/storage";
 
 interface HeroBannerProps {
   onSearchChange?: (query: string) => void;
@@ -194,9 +195,10 @@ export default function HeroBanner({
               {/* Product Image */}
               <div className="relative w-full h-[170px] sm:h-[190px] bg-muted overflow-hidden">
                 <Image
-                  src={currentItem.image}
+                  src={getOptimizedImageUrl(currentItem.image)}
                   alt={currentItem.name}
                   fill
+                  unoptimized
                   sizes="(max-width: 768px) 100vw, 600px"
                   className="object-cover pointer-events-none"
                   priority

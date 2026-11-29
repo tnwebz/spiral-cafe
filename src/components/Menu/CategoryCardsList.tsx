@@ -5,6 +5,7 @@ import Image from "next/image";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import FoodIcon from "@/components/FoodIcon";
+import { getOptimizedImageUrl } from "@/lib/storage";
 
 export interface CategoryCardItem {
   id: string;
@@ -52,10 +53,11 @@ export default function CategoryCardsList({
       <div className="flex flex-col gap-3.5 sm:gap-4">
         {categories.map((category) => {
           const dishCount = category.items?.length || 0;
-          const displayImage =
+          const rawImage =
             category.heroImage ||
             (category.items && category.items[0]?.image) ||
             "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?q=80&w=800&auto=format&fit=crop";
+          const displayImage = getOptimizedImageUrl(rawImage);
 
           return (
             <div
@@ -71,6 +73,7 @@ export default function CategoryCardsList({
                   src={displayImage}
                   alt={category.name}
                   fill
+                  unoptimized
                   sizes="(max-width: 640px) 280px, (max-width: 1024px) 550px, 800px"
                   className="object-cover object-center group-hover:scale-105 transition-transform duration-700"
                 />

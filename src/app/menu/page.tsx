@@ -15,6 +15,7 @@ import { DynamicMenuItem } from "@/lib/db";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { resolveTableFromParam } from "@/lib/tableResolution";
 import TableSwitchWarningModal from "@/components/Menu/TableSwitchWarningModal";
+import { getOptimizedImageUrl } from "@/lib/storage";
 
 function MenuContent() {
   const router = useRouter();
@@ -298,13 +299,14 @@ function MenuContent() {
               const staticMatch = cat.items.find(
                 (s) => s.id === d.id || s.name.toLowerCase().trim() === d.name.toLowerCase().trim()
               );
-              const resolvedImage =
+              const rawImage =
                 d.image && d.image.trim() && !d.image.startsWith("blob:")
                   ? d.image
                   : staticMatch?.image && staticMatch.image.trim()
                   ? staticMatch.image
                   : cat.heroImage ||
                     "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop";
+              const resolvedImage = getOptimizedImageUrl(rawImage);
 
               return {
                 id: d.id,

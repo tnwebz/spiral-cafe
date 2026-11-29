@@ -300,3 +300,35 @@ export async function deleteFromStorage(path: string): Promise<{ success: boolea
 
 // Convenient alias for drop-in replacements
 export const uploadImageToStorage = uploadToStorage;
+
+/**
+ * Fallback food photography URL from high-availability CDN
+ */
+export const FALLBACK_FOOD_IMAGE =
+  "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop";
+
+/**
+ * Resolves any menu item image (Supabase full URL, relative storagePath, or external URL)
+ * into a robust URL with automatic edge proxying to prevent Indian mobile ISP blocks on supabase.co.
+ */
+export function getOptimizedImageUrl(
+  urlOrPath: string | null | undefined,
+  fallback = FALLBACK_FOOD_IMAGE
+): string {
+  if (!urlOrPath || !urlOrPath.trim()) return fallback;
+  const clean = urlOrPath.trim();
+  if (clean.startsWith("blob:") || clean.startsWith("data:")) return clean;
+
+  // Supabase storage bucket URLs (e.g. https://...supabase.co/storage/v1/object/public/product-images/menu/...)
+  const supabaseMatch = clean.match(/\/storage\/v1\/object\/public\/(?:product-images\/)?(.+)$/);
+  if (supabaseMatch) {
+    return `/api/storage/${supabaseMatch[1]}`;
+  }
+
+  // Relative storage path: e.g. "menu/1795842830145-3221020517.webp"
+  if (clean.startsWith("menu/")) {
+    return `/api/storage/${clean}`;
+  }
+
+  return clean;
+}

@@ -25,6 +25,7 @@ import {
 import { useCart, PlacedOrder } from "@/context/CartContext";
 import OrderSuccessModal from "./OrderSuccessModal";
 import { formatTimeIST } from "@/lib/dateUtils";
+import { getOptimizedImageUrl } from "@/lib/storage";
 
 const DEFAULT_FLOOR_TABLES = [
   "A1", "A2",
@@ -437,9 +438,10 @@ export default function CartOrdersSheet() {
                     >
                       <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-muted shrink-0">
                         <Image
-                          src={item.image}
+                          src={getOptimizedImageUrl(item.image)}
                           alt={item.name}
                           fill
+                          unoptimized
                           className="object-cover"
                         />
                       </div>
@@ -1391,7 +1393,7 @@ export default function CartOrdersSheet() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-muted">
-                        <Image src={item.image} alt={item.name} fill className="object-cover" />
+                        <Image src={getOptimizedImageUrl(item.image)} alt={item.name} fill unoptimized className="object-cover" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-bold text-[#4A2117] truncate">{item.name}</div>

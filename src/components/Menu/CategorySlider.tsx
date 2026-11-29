@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRef } from "react";
 import { menuData } from "@/data/menu";
 import FoodIcon from "@/components/FoodIcon";
+import { getOptimizedImageUrl } from "@/lib/storage";
 
 export default function CategorySlider() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -49,9 +50,10 @@ export default function CategorySlider() {
               className="relative w-36 h-44 sm:w-40 sm:h-48 rounded-2xl overflow-hidden group shadow-[0_4px_16px_rgba(74,33,23,0.08)] border border-border/60 flex flex-col justify-end p-3.5 transition-all duration-300 hover:shadow-[0_8px_24px_rgba(183,63,29,0.18)]"
             >
               <Image
-                src={category.heroImage}
+                src={getOptimizedImageUrl(category.heroImage)}
                 alt={category.name}
                 fill
+                unoptimized
                 sizes="200px"
                 className="object-cover transition-transform duration-700 group-hover:scale-110"
               />

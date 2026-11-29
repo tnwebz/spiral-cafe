@@ -1,10 +1,12 @@
 "use client";
 
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { Star, Flame, ChefHat, Sparkles, Plus, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
+import { getOptimizedImageUrl, FALLBACK_FOOD_IMAGE } from "@/lib/storage";
 
 export type BadgeType = "veg" | "non-veg" | "bestseller" | "chef-choice" | "new" | "spicy" | "popular";
 
@@ -37,10 +39,28 @@ export default function MenuItemCard({
 }: MenuItemCardProps) {
   const calculatedOriginalPrice = originalPrice || Math.round(price * 1.35);
   const itemId = id || name.toLowerCase().replace(/\s+/g, "-");
-  const displayImage =
-    image && image.trim() && !image.startsWith("blob:")
-      ? image
-      : "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop";
+  
+  // Resolve image with edge proxy support and graceful fallback
+  const primaryImage = getOptimizedImageUrl(image);
+  const [imgSrc, setImgSrc] = useState<string>(primaryImage);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setImgSrc(getOptimizedImageUrl(image));
+    setHasError(false);
+  }, [image]);
+
+  const handleImageError = () => {
+    if (!hasError) {
+      setHasError(true);
+      // If the edge proxy URL had an issue, fallback directly to the raw URL, else fallback stock photo
+      if (imgSrc.startsWith("/api/storage/") && image && image.startsWith("http")) {
+        setImgSrc(image);
+      } else {
+        setImgSrc(FALLBACK_FOOD_IMAGE);
+      }
+    }
+  };
 
   const {
     addToCart,
@@ -66,10 +86,11 @@ export default function MenuItemCard({
       <div className="relative w-full h-48 sm:h-52 md:h-48 lg:h-52 bg-[#FFFBF7] overflow-hidden shrink-0 flex items-center justify-center">
         {/* Ambient atmospheric backdrop */}
         <Image
-          src={displayImage}
+          src={imgSrc}
           alt=""
           fill
           aria-hidden="true"
+          unoptimized
           className="object-cover blur-xl opacity-25 scale-110 pointer-events-none"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
@@ -77,9 +98,11 @@ export default function MenuItemCard({
         {/* Crisp Uncropped Centered Food Photography */}
         <div className="relative w-full h-full p-2.5 flex items-center justify-center z-5">
           <Image
-            src={displayImage}
+            src={imgSrc}
             alt={name}
             fill
+            unoptimized
+            onError={handleImageError}
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
             className="object-contain object-center transition-transform duration-500 group-hover:scale-105 drop-shadow-md"
           />
