@@ -474,7 +474,7 @@ export default function SalesAndAnalyticsPage() {
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
-                  {chartType === "spline" ? "Sales Spline Curve" : "Payment Comparison"}
+                  {chartType === "spline" ? "Sales Activity Waveform" : "Payment Comparison"}
                 </span>
                 <span className="text-[11px] font-bold text-zinc-400 bg-zinc-100 px-2.5 py-0.5 rounded-full">
                   {period === "today"
@@ -502,9 +502,9 @@ export default function SalesAndAnalyticsPage() {
                   title="Spline Area View"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 17c3-7 6-10 9-3s6 4 9-4" />
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
                   </svg>
-                  <span>Spline Curve</span>
+                  <span>Sales Waveform</span>
                 </button>
                 <button
                   onClick={() => setChartType("bar")}

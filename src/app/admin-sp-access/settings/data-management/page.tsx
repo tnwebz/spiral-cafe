@@ -33,7 +33,9 @@ import {
   Eye,
   KeyRound,
   X,
+  Cpu,
 } from "lucide-react";
+import WorkerMonitoringDashboard from "@/components/Admin/DataManagement/WorkerMonitoringDashboard";
 import {
   StorageOverview,
   ExportPreview,
@@ -44,7 +46,7 @@ import {
 } from "@/lib/data-management/types";
 import { decryptArchiveFile, computeSha256Hex } from "@/lib/data-management/crypto";
 
-type ActiveTab = "overview" | "export" | "viewer" | "backup" | "cleanup";
+type ActiveTab = "overview" | "workers" | "export" | "viewer" | "backup" | "cleanup";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -581,6 +583,7 @@ export default function DataManagementPage() {
           {(
             [
               { id: "overview", label: "Storage Overview", icon: Database },
+              { id: "workers", label: "Worker Monitoring", icon: Cpu },
               { id: "export", label: "Export & Archive", icon: Download },
               { id: "viewer", label: "Open Previous Archive", icon: Upload },
               { id: "backup", label: "Backups & Recovery", icon: HardDrive },
@@ -802,6 +805,24 @@ export default function DataManagementPage() {
                 </div>
               </div>
             </div>
+
+            {/* CLOUDFLARE WORKERS MONITORING DASHBOARD (Located below database reading section) */}
+            <div className="pt-2">
+              <WorkerMonitoringDashboard
+                onNotify={(msg, isErr) => setToast({ message: msg, error: isErr })}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* WORKER MONITORING DEDICATED TAB VIEW */}
+        {/* =================================================================== */}
+        {activeTab === "workers" && (
+          <div className="space-y-6">
+            <WorkerMonitoringDashboard
+              onNotify={(msg, isErr) => setToast({ message: msg, error: isErr })}
+            />
           </div>
         )}
 

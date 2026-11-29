@@ -570,7 +570,7 @@ export default function PrivateSalesAnalyticsPage() {
                       : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
-                  <span>Spline Curve</span>
+                  <span>Sales Waveform</span>
                 </button>
                 <button
                   onClick={() => setChartType("bar")}

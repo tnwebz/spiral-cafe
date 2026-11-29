@@ -25,18 +25,21 @@ interface SalesAreaChartProps {
   currencySymbol?: string;
 }
 
-// Custom dot renderer for key inflection points (min, max, start)
-const CustomizedDot = (props: any) => {
-  const { cx, cy, index, dataLength, isExtremum } = props;
-  if (!isExtremum && index !== 0 && index !== dataLength - 1) {
-    return null;
-  }
-
+// Data point marker rendering for realistic sales waveform
+const DataPointMarker = (props: any) => {
+  const { cx, cy, payload } = props;
+  if (!cx || !cy) return null;
+  const hasSales = payload && payload.sales > 0;
   return (
-    <g>
-      <circle cx={cx} cy={cy} r={6} fill="#a855f7" stroke="#ffffff" strokeWidth={2.5} className="shadow-sm" />
-      <circle cx={cx} cy={cy} r={2} fill="#ffffff" />
-    </g>
+    <circle
+      cx={cx}
+      cy={cy}
+      r={hasSales ? 3.5 : 2}
+      fill={hasSales ? "#c084fc" : "#52525b"}
+      stroke="#18181b"
+      strokeWidth={1.5}
+      className="transition-all duration-150"
+    />
   );
 };
 
@@ -138,24 +141,27 @@ export default function SalesAreaChart({
         </div>
       </div>
 
-      {/* Recharts Spline Curve */}
+      {/* Recharts Realistic Financial Activity Waveform */}
       <div className="h-64 sm:h-72 w-full pt-4">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 15, right: 15, left: -15, bottom: 0 }}>
             <defs>
-              {/* Glassy purple transparent gradient underneath spline */}
-              <linearGradient id="purpleSalesGlow" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#a855f7" stopOpacity={0.28} />
-                <stop offset="50%" stopColor="#a855f7" stopOpacity={0.08} />
+              {/* Glassy purple transparent gradient underneath linear waveform */}
+              <linearGradient id="purpleSalesWaveform" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#a855f7" stopOpacity={0.25} />
+                <stop offset="50%" stopColor="#a855f7" stopOpacity={0.07} />
                 <stop offset="100%" stopColor="#a855f7" stopOpacity={0.00} />
               </linearGradient>
+              <filter id="salesLineGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" floodColor="#a855f7" floodOpacity="0.45" />
+              </filter>
             </defs>
 
             <CartesianGrid
               strokeDasharray="3 3"
               vertical={false}
               stroke="#27272a"
-              strokeOpacity={0.6}
+              strokeOpacity={0.4}
             />
 
             <XAxis
@@ -174,59 +180,56 @@ export default function SalesAreaChart({
             />
 
             <Tooltip
+              cursor={{ stroke: "#a855f7", strokeWidth: 1, strokeDasharray: "4 4", strokeOpacity: 0.6 }}
               content={({ active, payload }) => {
                 if (!active || !payload || !payload.length) return null;
                 const point = payload[0].payload as SalesPoint;
                 return (
-                  <div className="bg-zinc-900/95 border border-purple-500/30 rounded-2xl p-3 shadow-2xl backdrop-blur-md text-xs">
-                    <div className="text-zinc-400 font-medium mb-1">
-                      {point.fullLabel || point.label}
+                  <div className="bg-zinc-900/95 border border-purple-500/30 rounded-xl p-3 shadow-2xl backdrop-blur-md text-xs min-w-[140px]">
+                    <div className="text-zinc-400 font-medium mb-1.5 flex items-center justify-between gap-2">
+                      <span>{point.fullLabel || point.label}</span>
+                      {point.orders !== undefined && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">
+                          {point.orders} {point.orders === 1 ? "order" : "orders"}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-purple-300 font-extrabold text-sm flex items-center gap-1.5">
+                    <div className="text-purple-300 font-extrabold text-base flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-purple-400"></span>
                       <span>
                         Sales: {currencySymbol}{point.sales.toLocaleString()}
                       </span>
                     </div>
-                    {point.orders !== undefined && (
-                      <div className="text-zinc-400 text-[11px] mt-0.5">
-                        Orders: {point.orders}
-                      </div>
-                    )}
                   </div>
                 );
               }}
             />
 
-            {/* Vertical dashed reference line at minimum or hovered point */}
-            {minPoint && (
+            {/* Vertical dashed reference line at minimum point */}
+            {minPoint && minPoint.sales > 0 && (
               <ReferenceLine
                 x={minPoint.label}
                 stroke="#c084fc"
                 strokeDasharray="3 3"
-                strokeWidth={1.5}
+                strokeWidth={1}
+                strokeOpacity={0.5}
               />
             )}
 
+            {/* Linear realistic activity waveform with sharp natural spikes and drops */}
             <Area
-              type="monotone"
+              type="linear"
               dataKey="sales"
               stroke="#c084fc"
-              strokeWidth={3}
-              fill="url(#purpleSalesGlow)"
-              dot={(props) => (
-                <CustomizedDot
-                  key={props.index}
-                  {...props}
-                  dataLength={data.length}
-                  isExtremum={extremumIndices.has(props.index)}
-                />
-              )}
+              strokeWidth={2.5}
+              fill="url(#purpleSalesWaveform)"
+              filter="url(#salesLineGlow)"
+              dot={<DataPointMarker />}
               activeDot={{
-                r: 7,
+                r: 6,
                 fill: "#a855f7",
                 stroke: "#ffffff",
-                strokeWidth: 3,
+                strokeWidth: 2.5,
               }}
             />
           </AreaChart>
