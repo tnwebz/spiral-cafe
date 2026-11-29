@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Invoice } from "@/lib/db";
+import { formatDateTimeIST } from "@/lib/dateUtils";
 import {
   Receipt,
   CheckCircle2,
@@ -132,7 +133,7 @@ export default function CustomerInvoicePage() {
           <div className="text-right">
             <span className="text-zinc-400 block text-[10px] font-bold uppercase">Date &amp; Time</span>
             <span className="text-[#52525b]">
-              {new Date(invoice.createdAt).toLocaleDateString()} {new Date(invoice.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {formatDateTimeIST(invoice.createdAt)}
             </span>
           </div>
         </div>

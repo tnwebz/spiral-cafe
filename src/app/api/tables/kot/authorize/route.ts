@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { getOrderById } from "@/lib/db";
 import { normalizeTableLabel } from "@/lib/tables";
 import { requireAdminAuth } from "@/lib/auth";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 
 const PRINT_SECRET =
   process.env.PRINT_CONNECTOR_SECRET || "spiral_kot_sig_7f8a9b2c3d4e5f6018273645";
@@ -86,17 +87,7 @@ export async function POST(req: NextRequest) {
     const itemsHash = crypto.createHash("sha256").update(itemsCanonical).digest("hex").slice(0, 16);
 
     const now = new Date();
-    const dateStr = now.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-    const timeStr = now.toLocaleTimeString("en-IN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
+    const { dateStr, timeStr } = getBillDateTimeIST(now);
 
     const cleanInstructions = (order.notes || "")
       .replace(/\[[^\]]+\]/g, "")

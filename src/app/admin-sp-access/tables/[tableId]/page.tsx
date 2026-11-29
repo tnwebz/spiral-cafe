@@ -11,6 +11,7 @@ import AdminOrderModal from "@/components/Admin/AdminOrderModal";
 import AddProductToOrderModal from "@/components/Admin/AddProductToOrderModal";
 import { Order, OrderItem } from "@/lib/db";
 import { KotData, KotReceiptEngine, buildKotData } from "@/lib/kot";
+import { formatTimeIST, getBillDateTimeIST } from "@/lib/dateUtils";
 import type { PrinterSettings, KotStatus } from "@/lib/tables";
 import { PrinterClient, PrinterState, CustomerBillPayload } from "@/services/printerClient";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
@@ -309,13 +310,7 @@ export default function TableDetailPage() {
           : String(Date.now()).slice(-4)),
       orderNumber: combinedOrderForPayment.orderNumber || String(combinedOrderForPayment.id),
       tableNumber: String(tableId),
-      dateStr: new Date().toLocaleDateString("en-GB"),
-      timeStr: new Date().toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true,
-      }),
+      ...getBillDateTimeIST(),
       terminalName: "Billing 1",
       paymentMode: combinedOrderForPayment.paymentMethod || "CASH",
       items: allVisitItems.map((it) => ({
@@ -858,9 +853,9 @@ export default function TableDetailPage() {
               </div>
               <p className="text-xs text-[#52525b]">
                 {hasActiveOrder && orders.length > 0
-                  ? `${orders.length} ${orders.length === 1 ? "Order" : "Orders"} in Session • Latest: #${orders[0].orderNumber} (${new Date(orders[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`
+                  ? `${orders.length} ${orders.length === 1 ? "Order" : "Orders"} in Session • Latest: #${orders[0].orderNumber} (${formatTimeIST(orders[0].createdAt)})`
                   : isReserved
-                  ? `Reservation started ${reservation?.reservedAt ? new Date(reservation.reservedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "--"} • ${Math.floor((reservation?.remainingSeconds || 0) / 60)}m left • Order: Not Placed`
+                  ? `Reservation started ${reservation?.reservedAt ? formatTimeIST(reservation.reservedAt) : "--"} • ${Math.floor((reservation?.remainingSeconds || 0) / 60)}m left • Order: Not Placed`
                   : "Floor Status: Ready & Available"}
               </p>
             </div>
@@ -1035,10 +1030,7 @@ export default function TableDetailPage() {
                   <span className="text-zinc-500 font-medium">Reservation Started:</span>
                   <span className="font-bold">
                     {reservation?.reservedAt
-                      ? new Date(reservation.reservedAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })
+                      ? formatTimeIST(reservation.reservedAt)
                       : "--"}
                   </span>
                 </div>
@@ -1232,11 +1224,7 @@ export default function TableDetailPage() {
                           Order {ord.orderNumber.replace(/^#/, "")}
                         </h2>
                         <p className="text-xs text-[#52525b]">
-                          Placed{" "}
-                          {new Date(ord.createdAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          Placed {formatTimeIST(ord.createdAt)}
                           {ord.customerPhone ? ` • Phone: ${ord.customerPhone}` : ""}
                         </p>
                       </div>

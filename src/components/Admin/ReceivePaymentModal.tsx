@@ -20,6 +20,7 @@ import {
   CounterPrinterState,
   CustomerBillPayload,
 } from "@/services/printerClient";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 
 interface ReceivePaymentModalProps {
   isOpen: boolean;
@@ -135,13 +136,7 @@ export default function ReceivePaymentModal({
         (order.orderNumber ? order.orderNumber.replace(/^(ORD-|#)/, "") : String(Date.now()).slice(-4)),
       orderNumber: order.orderNumber || String(order.id),
       tableNumber: order.tableNumber || "T1",
-      dateStr: new Date().toLocaleDateString("en-GB"),
-      timeStr: new Date().toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true,
-      }),
+      ...getBillDateTimeIST(),
       terminalName: "Billing 1",
       paymentMode: method === "CASH" ? "CASH" : onlineMode === "CARD_MACHINE" ? "CARD" : "UPI",
       items: (order.items || []).map((it) => ({

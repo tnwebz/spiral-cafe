@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import AdminLayout from "@/components/Admin/AdminLayout";
+import { formatTimeIST } from "@/lib/dateUtils";
 import {
   ArrowLeft,
   ChevronDown,
@@ -933,10 +934,7 @@ export default function PrivateSalesAnalyticsPage() {
                         #{order.orderNumber}
                       </td>
                       <td className="py-3 text-zinc-500 whitespace-nowrap">
-                        {new Date(order.createdAt).toLocaleTimeString("en-IN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatTimeIST(order.createdAt)}
                       </td>
                       <td className="py-3">
                         <span

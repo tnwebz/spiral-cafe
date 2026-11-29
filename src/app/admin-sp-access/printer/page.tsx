@@ -12,6 +12,7 @@ import {
 } from "@/services/printerClient";
 import type { PrinterSettings } from "@/lib/tables";
 import { CONNECTOR_RELEASE } from "@/lib/connectorDownloads";
+import { formatTimeIST } from "@/lib/dateUtils";
 import {
   Printer,
   Wifi,
@@ -725,7 +726,7 @@ export default function AdminPrinterPage() {
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-1">
                   {printer.kitchen.lastAutoReconnectedAt
-                    ? `Auto-reconnected at ${new Date(printer.kitchen.lastAutoReconnectedAt).toLocaleTimeString()}`
+                    ? `Auto-reconnected at ${formatTimeIST(printer.kitchen.lastAutoReconnectedAt)}`
                     : isKitchenOnline
                     ? "Continuous 10s health monitor"
                     : "Awaiting live hardware test"}
@@ -893,7 +894,7 @@ export default function AdminPrinterPage() {
                     {history.map((item, idx) => (
                       <tr key={item.attemptId || idx} className="hover:bg-zinc-50/60 transition-colors">
                         <td className="py-2.5 text-zinc-500 font-mono text-[11px]">
-                          {item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : "--"}
+                          {item.timestamp ? formatTimeIST(item.timestamp, true) : "--"}
                         </td>
                         <td className="py-2.5 font-bold text-zinc-900">
                           {item.orderNumber || item.kotId || "System Test"}

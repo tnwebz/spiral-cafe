@@ -23,6 +23,7 @@ import {
 import { PlacedOrder } from "@/context/CartContext";
 import { menuData } from "@/data/menu";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { formatTimeIST } from "@/lib/dateUtils";
 
 // Play kitchen chime using Web Audio API (Zero external mp3 needed)
 function playKitchenChime() {
@@ -107,9 +108,7 @@ export default function KitchenDisplayPage() {
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      setCurrentTime(
-        now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-      );
+      setCurrentTime(formatTimeIST(now, true));
     };
     updateTime();
     const timer = setInterval(updateTime, 1000);
@@ -435,10 +434,7 @@ export default function KitchenDisplayPage() {
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-mono text-sm font-black tracking-tight">
-                {new Date(order.createdAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatTimeIST(order.createdAt)}
               </span>
               <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 bg-black/25 rounded">
                 {statusLabel}

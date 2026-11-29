@@ -7,6 +7,7 @@ import AdminLayout from "@/components/Admin/AdminLayout";
 import CollectCashModal from "@/components/Admin/CollectCashModal";
 import ThermalReceiptModal from "@/components/Admin/ThermalReceipt";
 import { Order, Invoice } from "@/lib/db";
+import { formatDateTimeIST, formatTimeIST } from "@/lib/dateUtils";
 import {
   ArrowLeft,
   ShoppingBag,
@@ -145,7 +146,7 @@ export default function OrderDetailPage() {
                 </span>
               </div>
               <p className="text-xs text-[#52525b]">
-                Placed on {new Date(order.createdAt).toLocaleString()}
+                Placed on {formatDateTimeIST(order.createdAt)}
               </p>
             </div>
           </div>
@@ -308,14 +309,14 @@ export default function OrderDetailPage() {
                 <div className="flex items-center gap-3">
                   <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
                   <span className="font-bold text-[#2C1710]">Ticket Created:</span>
-                  <span className="text-[#52525b]">{new Date(order.createdAt).toLocaleString()}</span>
+                  <span className="text-[#52525b]">{formatDateTimeIST(order.createdAt)}</span>
                 </div>
 
                 {order.preparingAt && (
                   <div className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
                     <span className="font-bold text-[#2C1710]">Preparation Started:</span>
-                    <span className="text-[#52525b]">{new Date(order.preparingAt).toLocaleTimeString()}</span>
+                    <span className="text-[#52525b]">{formatTimeIST(order.preparingAt)}</span>
                   </div>
                 )}
 
@@ -323,7 +324,7 @@ export default function OrderDetailPage() {
                   <div className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-green-500" />
                     <span className="font-bold text-[#2C1710]">Marked Ready:</span>
-                    <span className="text-[#52525b]">{new Date(order.readyAt).toLocaleTimeString()}</span>
+                    <span className="text-[#52525b]">{formatTimeIST(order.readyAt)}</span>
                   </div>
                 )}
 
@@ -331,7 +332,7 @@ export default function OrderDetailPage() {
                   <div className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
                     <span className="font-bold text-[#2C1710]">Payment Confirmed:</span>
-                    <span className="text-[#52525b]">{new Date(order.paidAt).toLocaleString()}</span>
+                    <span className="text-[#52525b]">{formatDateTimeIST(order.paidAt)}</span>
                   </div>
                 )}
 
@@ -339,7 +340,7 @@ export default function OrderDetailPage() {
                   <div className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-zinc-700" />
                     <span className="font-bold text-[#2C1710]">Ticket Completed:</span>
-                    <span className="text-[#52525b]">{new Date(order.completedAt).toLocaleString()}</span>
+                    <span className="text-[#52525b]">{formatDateTimeIST(order.completedAt)}</span>
                   </div>
                 )}
               </div>

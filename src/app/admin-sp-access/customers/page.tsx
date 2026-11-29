@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import AdminLayout from "@/components/Admin/AdminLayout";
 import { Customer } from "@/lib/db";
+import { formatDateIST } from "@/lib/dateUtils";
 import {
   Users,
   Search,
@@ -151,11 +152,11 @@ export default function AdminCustomersPage() {
                       </td>
 
                       <td className="py-4 px-5 text-zinc-600 text-xs font-medium">
-                        {new Date(c.firstSeenAt).toLocaleDateString()}
+                        {formatDateIST(c.firstSeenAt, "short")}
                       </td>
 
                       <td className="py-4 px-5 text-zinc-600 text-xs font-medium">
-                        {new Date(c.lastSeenAt).toLocaleDateString()}
+                        {formatDateIST(c.lastSeenAt, "short")}
                       </td>
                     </tr>
                   ))

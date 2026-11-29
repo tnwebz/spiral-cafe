@@ -499,7 +499,7 @@ function parseAnalyticsData(params: {
     const pt = timelineMap[key];
     const d = new Date(key);
     const label = !isNaN(d.getTime())
-      ? d.toLocaleTimeString("en-US", { hour: "numeric", hour12: true })
+      ? d.toLocaleTimeString("en-US", { hour: "numeric", hour12: true, timeZone: "Asia/Kolkata" })
       : key;
 
     return {

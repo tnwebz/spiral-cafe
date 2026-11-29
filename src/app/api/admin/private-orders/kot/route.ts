@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrderById } from "@/lib/db";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 
 export async function POST(req: NextRequest) {
   try {
@@ -85,13 +86,8 @@ export async function POST(req: NextRequest) {
       tableNumber: dest,
       destination: dest,
       terminalName: "Billing 1",
-      dateStr: new Date().toLocaleDateString("en-GB"),
-      timeStr: new Date().toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true,
-      }),
+      dateStr: getBillDateTimeIST().dateStr,
+      timeStr: getBillDateTimeIST().timeStr,
       items,
       totalItems,
       totalQuantity,

@@ -14,6 +14,7 @@ import ThermalReceiptModal from "@/components/Admin/ThermalReceipt";
 import { Order, Invoice } from "@/lib/db";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { PrinterClient, CustomerBillPayload } from "@/services/printerClient";
+import { formatDateIST, formatTimeIST, getBillDateTimeIST, formatDateTimeIST } from "@/lib/dateUtils";
 import {
   Calendar,
   Search,
@@ -192,13 +193,7 @@ export default function AdminOrdersPage() {
             : String(Date.now()).slice(-4)),
         orderNumber: order.orderNumber,
         tableNumber: order.tableNumber,
-        dateStr: new Date(order.createdAt).toLocaleDateString("en-GB"),
-        timeStr: new Date(order.createdAt).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          hour12: true,
-        }),
+        ...getBillDateTimeIST(order.createdAt),
         terminalName: "Billing 1",
         paymentMode: order.paymentMethod || "CASH",
         items: (order.items || []).map((it) => ({
@@ -590,12 +585,8 @@ export default function AdminOrdersPage() {
                   const isCash = ord.paymentMethod === "CASH";
                   const shortId = ord.orderNumber.replace(/^[A-Za-z]+-/, "");
                   const dt = new Date(ord.createdAt);
-                  const dateStr = dt.toLocaleDateString("en-GB");
-                  const timeStr = dt.toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    second: "2-digit",
-                  });
+                  const dateStr = formatDateIST(dt, "numeric");
+                  const timeStr = formatTimeIST(dt, true);
 
                   return (
                     <div
@@ -898,12 +889,7 @@ export default function AdminOrdersPage() {
                             Date &amp; Time
                           </div>
                           <div className="font-semibold text-zinc-800 mt-0.5">
-                            {new Date(
-                              selectedOrder.createdAt,
-                            ).toLocaleDateString("en-CA")}{" "}
-                            {new Date(
-                              selectedOrder.createdAt,
-                            ).toLocaleTimeString([], { hour12: false })}
+                            {formatDateTimeIST(selectedOrder.createdAt)}
                           </div>
                         </div>
 

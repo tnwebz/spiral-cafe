@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
 import { OrderSyncState } from "@/hooks/useOrderSync";
+import { formatTimeIST } from "@/lib/dateUtils";
 import {
   Wifi,
   WifiOff,
@@ -47,7 +48,7 @@ export default function AdminConnectivityBar({ syncState }: AdminConnectivityBar
   };
 
   const formattedSyncTime = syncState.lastSyncTime
-    ? syncState.lastSyncTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    ? formatTimeIST(syncState.lastSyncTime, true)
     : "--:--:--";
 
   return (

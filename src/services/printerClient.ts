@@ -4,6 +4,8 @@
  * Zero QZ Tray dependency. ESC/POS raw TCP communication to CN811-UEWB on Port 9100.
  */
 
+import { formatTimeIST } from "@/lib/dateUtils";
+
 export interface PrinterState {
   connectorOnline: boolean;
   printerReachable: boolean;
@@ -177,7 +179,7 @@ export class PrinterClient {
       printerReachable: false,
       status: "DISCONNECTED",
       latencyMs: 0,
-      lastChecked: new Date().toLocaleTimeString(),
+      lastChecked: formatTimeIST(new Date(), true),
       printerIp: "192.168.1.233",
       printerPort: 9100,
       printerModel: "CN811-UEWB",
@@ -219,7 +221,7 @@ export class PrinterClient {
         printerReachable: isReachable,
         status,
         latencyMs: kitchenData.latencyMs ?? kitchenData.probe?.durationMs ?? kitchenData.probe?.latencyMs ?? 0,
-        lastChecked: new Date(kitchenData.lastChecked || data.timestamp || Date.now()).toLocaleTimeString(),
+        lastChecked: formatTimeIST(kitchenData.lastChecked || data.timestamp || Date.now(), true),
         printerIp: kitchenData.printerIp || data.config?.printerIp || "192.168.1.233",
         printerPort: kitchenData.printerPort || data.config?.printerPort || 9100,
         printerModel: kitchenData.printerModel || data.config?.printerModel || "CN811-UEWB",
@@ -249,7 +251,7 @@ export class PrinterClient {
       deviceFound: false,
       driverInstalled: false,
       message: "Connector is offline",
-      lastChecked: new Date().toLocaleTimeString(),
+      lastChecked: formatTimeIST(new Date(), true),
     };
 
     const defaultKitchen: PrinterState = {
@@ -257,7 +259,7 @@ export class PrinterClient {
       printerReachable: false,
       status: "DISCONNECTED",
       latencyMs: 0,
-      lastChecked: new Date().toLocaleTimeString(),
+      lastChecked: formatTimeIST(new Date(), true),
       printerIp: "192.168.1.233",
       printerPort: 9100,
       printerModel: "CN811-UEWB",
@@ -314,7 +316,7 @@ export class PrinterClient {
           printerReachable: isKitchenReachable,
           status: kitchenStatus,
           latencyMs: kitchenData.latencyMs ?? kitchenData.probe?.durationMs ?? 0,
-          lastChecked: new Date(kitchenData.lastChecked || data.timestamp || Date.now()).toLocaleTimeString(),
+          lastChecked: formatTimeIST(kitchenData.lastChecked || data.timestamp || Date.now(), true),
           printerIp: kitchenData.printerIp || "192.168.1.233",
           printerPort: kitchenData.printerPort || 9100,
           printerModel: kitchenData.printerModel || "CN811-UEWB",
@@ -331,7 +333,7 @@ export class PrinterClient {
           driverInstalled: Boolean(counterData.driverInstalled),
           portName: counterData.portName,
           message: counterData.message || (counterData.ready ? "Counter printer ready" : "Counter printer disconnected"),
-          lastChecked: new Date(counterData.lastChecked || Date.now()).toLocaleTimeString(),
+          lastChecked: formatTimeIST(counterData.lastChecked || Date.now(), true),
         },
       };
     } catch {

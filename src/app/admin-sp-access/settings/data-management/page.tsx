@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import AdminLayout from "@/components/Admin/AdminLayout";
 import AnalyticsPinGate from "@/components/Admin/AnalyticsPinGate";
+import { formatDateIST, formatDateTimeIST } from "@/lib/dateUtils";
 import {
   ArrowLeft,
   Database,
@@ -695,7 +696,7 @@ export default function DataManagementPage() {
                 </div>
                 <div className="pt-2 text-[11px] font-semibold text-zinc-500 border-t border-zinc-100 truncate">
                   {overview.archiveMetrics.lastExportDate
-                    ? `Last Export: ${new Date(overview.archiveMetrics.lastExportDate).toLocaleDateString()}`
+                    ? `Last Export: ${formatDateIST(overview.archiveMetrics.lastExportDate, "short")}`
                     : "No archives generated yet"}
                 </div>
               </div>
@@ -1243,7 +1244,7 @@ export default function DataManagementPage() {
                               #{o.order_number || o.id}
                             </td>
                             <td className="py-2.5 px-3 text-zinc-600">
-                              {new Date(o.created_at).toLocaleString()}
+                              {formatDateTimeIST(o.created_at)}
                             </td>
                             <td className="py-2.5 px-3">
                               <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 font-bold text-[10px]">
@@ -1583,7 +1584,7 @@ export default function DataManagementPage() {
                 <div className="flex justify-between text-zinc-500">
                   <span>Order Date:</span>
                   <span className="font-semibold text-zinc-800">
-                    {new Date(selectedHistoricalOrder.created_at).toLocaleString()}
+                    {formatDateTimeIST(selectedHistoricalOrder.created_at)}
                   </span>
                 </div>
                 <div className="flex justify-between text-zinc-500">

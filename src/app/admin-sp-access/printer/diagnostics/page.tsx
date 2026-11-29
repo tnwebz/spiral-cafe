@@ -9,6 +9,7 @@ import {
   VirtualPrinterJob,
   VirtualPrinterStatus,
 } from "@/services/printerClient";
+import { formatTimeIST } from "@/lib/dateUtils";
 import {
   Terminal,
   ArrowLeft,
@@ -525,7 +526,7 @@ export default function DeveloperPrinterDiagnosticsPage() {
                             selectedJob?.id === job.id ? "text-zinc-400" : "text-zinc-500"
                           }`}
                         >
-                          {new Date(job.receivedAt).toLocaleTimeString()}
+                          {formatTimeIST(job.receivedAt, true)}
                         </span>
                       </div>
                       <div

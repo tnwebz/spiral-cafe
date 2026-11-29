@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     let selectedDateLabel = "";
 
     const formatDateShort = (d: Date) =>
-      d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Kolkata" });
 
     if (range === "yesterday") {
       const y = new Date(now);
@@ -150,7 +150,7 @@ export async function GET(req: NextRequest) {
         const d = new Date(startDate);
         d.setDate(d.getDate() + i);
         const key = d.toISOString().split("T")[0];
-        const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "Asia/Kolkata" });
         daysMap[key] = { amount: 0, orders: 0, label };
       }
 

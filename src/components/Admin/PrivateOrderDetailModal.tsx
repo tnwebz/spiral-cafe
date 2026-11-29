@@ -15,6 +15,7 @@ import {
   FileText,
 } from "lucide-react";
 import { PrinterClient, CustomerBillPayload } from "@/services/printerClient";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
 
 interface PrivateOrderDetailModalProps {
@@ -144,11 +145,7 @@ export default function PrivateOrderDetailModal({
         billNumber: currentOrder.orderNumber || "PRV",
         orderNumber: currentOrder.orderNumber || "PRV",
         tableNumber: destTable || "COUNTER",
-        dateStr: new Date(currentOrder.createdAt).toLocaleDateString("en-IN"),
-        timeStr: new Date(currentOrder.createdAt).toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
+        ...getBillDateTimeIST(currentOrder.createdAt),
         items: (currentOrder.items || []).map((it: any) => ({
           name: it.name,
           quantity: it.quantity,

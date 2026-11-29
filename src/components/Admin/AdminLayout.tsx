@@ -8,6 +8,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useOrderSync } from "@/hooks/useOrderSync";
 import AdminConnectivityBar from "@/components/Admin/AdminConnectivityBar";
 import { usePWAInstall } from "@/hooks/usePWAInstall";
+import { formatDateIST } from "@/lib/dateUtils";
 import {
   LayoutDashboard,
   Grid2X2,
@@ -329,12 +330,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                   </span>
                 </h2>
                 <p className="text-[11px] text-[#52525b] truncate font-medium">
-                  {new Date().toLocaleDateString("en-US", {
-                    weekday: "short",
-                    year: "numeric",
-                    month: "short",
-                    day: "numeric",
-                  })}
+                  {formatDateIST(new Date(), "full")}
                 </p>
               </div>
             </div>

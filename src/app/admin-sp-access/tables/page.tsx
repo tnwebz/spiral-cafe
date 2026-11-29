@@ -12,6 +12,7 @@ import PrivateOrderDetailModal from "@/components/Admin/PrivateOrderDetailModal"
 import { TableCardStatus } from "@/lib/tables";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
 import { PrinterClient } from "@/services/printerClient";
+import { formatTimeIST } from "@/lib/dateUtils";
 import {
   Plus,
   RefreshCw,
@@ -870,7 +871,7 @@ export default function AdminTablesPage() {
                       Customer: <strong>{req.customerPhone || "Mobile Guest"}</strong>
                     </span>
                     <span className="text-[10px] text-zinc-400">
-                      Requested {new Date(req.requestedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      Requested {formatTimeIST(req.requestedAt)}
                     </span>
                   </div>
 

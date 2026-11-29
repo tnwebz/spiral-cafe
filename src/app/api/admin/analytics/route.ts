@@ -291,8 +291,8 @@ export async function GET(req: NextRequest) {
         const bucketCredit = bucketOrders.filter((o) => o.paymentStatus !== "PAID");
 
         timeline.push({
-          label: cur.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-          fullLabel: cur.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+          label: cur.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "Asia/Kolkata" }),
+          fullLabel: cur.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Kolkata" }),
           sales: bucketPaid.reduce((acc, o) => acc + (Number(o.grandTotal) || 0), 0),
           orders: bucketOrders.length,
           cash: bucketPaid.filter((o) => o.paymentMethod === "CASH").reduce((acc, o) => acc + (Number(o.grandTotal) || 0), 0),

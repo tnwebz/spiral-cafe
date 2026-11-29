@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Order, OrderItem } from "@/lib/db";
 import { PrinterClient, CustomerBillPayload } from "@/services/printerClient";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
 import AdminOrderModal from "@/components/Admin/AdminOrderModal";
 import {
@@ -198,8 +199,7 @@ export default function TakeawayDetailModal({
         tableNumber: "TAKEAWAY",
         round: 1,
         terminalName: "Billing 1",
-        dateStr: new Date().toLocaleDateString("en-IN"),
-        timeStr: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+        ...getBillDateTimeIST(),
         items: (currentOrder.items || []).map((it: any) => ({
           name: it.name,
           quantity: it.quantity,
@@ -244,8 +244,7 @@ export default function TakeawayDetailModal({
         orderNumber: currentOrder.orderNumber,
         tableNumber: "TAKEAWAY",
         paymentMode: currentOrder.paymentMethod || "CASH",
-        dateStr: new Date().toLocaleDateString("en-IN"),
-        timeStr: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+        ...getBillDateTimeIST(),
         terminalName: "Billing 1",
         items: (currentOrder.items || []).map((it: any) => ({
           name: it.name,

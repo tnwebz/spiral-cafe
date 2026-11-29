@@ -5,6 +5,7 @@ import Link from "next/link";
 import AdminLayout from "@/components/Admin/AdminLayout";
 import CollectCashModal from "@/components/Admin/CollectCashModal";
 import { Order } from "@/lib/db";
+import { formatDateIST } from "@/lib/dateUtils";
 import {
   CreditCard,
   Banknote,
@@ -199,7 +200,7 @@ export default function AdminPaymentsPage() {
                         </td>
 
                         <td className="py-3 px-4 text-[#52525b]">
-                          {new Date(o.createdAt).toLocaleDateString()}
+                          {formatDateIST(o.createdAt, "short")}
                         </td>
 
                         <td className="py-3 px-4 text-right font-heading font-extrabold text-sm text-[#2C1710]">

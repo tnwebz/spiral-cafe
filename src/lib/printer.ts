@@ -167,6 +167,8 @@ export class ThermalReceiptFormatter {
   }
 }
 
+import { formatDateIST, formatTimeIST } from "./dateUtils";
+
 /**
  * Format any invoice object into 58mm thermal text lines
  */
@@ -174,8 +176,8 @@ export function formatReceipt58mm(invoice: any): string {
   if (!invoice) return "";
 
   const dateObj = invoice.createdAt ? new Date(invoice.createdAt) : new Date();
-  const dateStr = dateObj.toLocaleDateString();
-  const timeStr = dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const dateStr = formatDateIST(dateObj, "numeric");
+  const timeStr = formatTimeIST(dateObj);
 
   const receiptData: ReceiptData = {
     invoiceNumber: invoice.invoiceNumber || "INV-000000",

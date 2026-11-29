@@ -8,6 +8,7 @@ import CollectCashModal from "@/components/Admin/CollectCashModal";
 import ThermalReceiptModal from "@/components/Admin/ThermalReceipt";
 import { Order, Invoice } from "@/lib/db";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { formatDateIST, formatTimeIST } from "@/lib/dateUtils";
 import {
   TrendingUp,
   ShoppingBag,
@@ -256,12 +257,7 @@ export default function AdminDashboardPage() {
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
             <span className="hidden md:inline text-xs font-medium text-[#52525b] bg-white px-2.5 py-1 rounded-xl border border-zinc-200/80 shadow-2xs">
-              {new Date().toLocaleDateString("en-US", {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
+              {formatDateIST(new Date(), "full")}
             </span>
             <button
               onClick={fetchOverview}
@@ -712,10 +708,7 @@ export default function AdminDashboardPage() {
 
                         {/* Time */}
                         <td className="py-4 px-4 text-xs font-medium text-zinc-600 whitespace-nowrap">
-                          {new Date(order.createdAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatTimeIST(order.createdAt)}
                         </td>
 
                         {/* Actions */}

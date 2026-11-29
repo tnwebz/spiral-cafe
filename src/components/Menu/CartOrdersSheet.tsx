@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useCart, PlacedOrder } from "@/context/CartContext";
 import OrderSuccessModal from "./OrderSuccessModal";
+import { formatTimeIST } from "@/lib/dateUtils";
 
 const DEFAULT_FLOOR_TABLES = [
   "A1", "A2",
@@ -736,10 +737,7 @@ export default function CartOrdersSheet() {
                     isCompleted ||
                     (order.notes || "").includes("[KOT_CONFIRMED");
 
-                  const timeFormatted = new Date(order.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  });
+                  const timeFormatted = formatTimeIST(order.createdAt);
 
                   return (
                     <div

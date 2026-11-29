@@ -5,6 +5,7 @@ import Link from "next/link";
 import AdminLayout from "@/components/Admin/AdminLayout";
 import ThermalReceiptModal from "@/components/Admin/ThermalReceipt";
 import { Invoice } from "@/lib/db";
+import { formatDateIST, formatTimeIST } from "@/lib/dateUtils";
 import {
   Receipt,
   Search,
@@ -207,12 +208,9 @@ export default function AdminInvoicesPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-[#52525b]">
-                        <div>{new Date(inv.createdAt).toLocaleDateString()}</div>
+                        <div>{formatDateIST(inv.createdAt, "short")}</div>
                         <div className="text-[10px] text-zinc-400">
-                          {new Date(inv.createdAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatTimeIST(inv.createdAt)}
                         </div>
                       </td>
 

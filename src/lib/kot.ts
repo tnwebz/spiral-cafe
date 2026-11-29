@@ -337,24 +337,15 @@ export function filterItemsForRound(items: OrderItem[], targetRound: number): Or
 /**
  * Prepare KOT Data object from an order and target round
  */
+import { getBillDateTimeIST } from "./dateUtils";
+
 export function buildKotData(
   order: Order,
   targetRound = 1,
   terminalName = "Billing 1",
   options?: { isPrivateOrder?: boolean; isTakeaway?: boolean }
 ): KotData {
-  const now = new Date();
-  const dateStr = now.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-  const timeStr = now.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
+  const { dateStr, timeStr } = getBillDateTimeIST(new Date());
 
   const roundItems = filterItemsForRound(order.items, targetRound);
   const itemsToPrint = roundItems.length > 0 ? roundItems : order.items;

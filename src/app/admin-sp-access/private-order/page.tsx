@@ -28,6 +28,7 @@ import FoodIcon from "@/components/FoodIcon";
 import { usePrinterStatus } from "@/hooks/usePrinterStatus";
 import PrinterStatusModal from "@/components/Admin/PrinterStatusModal";
 import { PrinterClient, CustomerBillPayload } from "@/services/printerClient";
+import { getBillDateTimeIST } from "@/lib/dateUtils";
 
 interface TableStatusSummary {
   tableNumber: string;
@@ -370,11 +371,7 @@ export default function PrivateOrderPage() {
         orderNumber: target.orderNumber,
         tableNumber: destTable,
         paymentMode: `INTERNAL (${target.privatePurpose || purpose})`,
-        dateStr: new Date(target.createdAt || Date.now()).toLocaleDateString("en-IN"),
-        timeStr: new Date(target.createdAt || Date.now()).toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
+        ...getBillDateTimeIST(target.createdAt || Date.now()),
         terminalName: "Billing 1",
         items: (target.items || cartList).map((it: any) => ({
           name: it.name,

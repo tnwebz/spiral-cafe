@@ -44,6 +44,7 @@ import {
   Cell,
 } from "recharts";
 import { WorkerMonitoringData, WorkerTimeSeriesPoint } from "@/lib/cloudflare/types";
+import { formatTimeIST } from "@/lib/dateUtils";
 
 interface WorkerMonitoringDashboardProps {
   onNotify?: (msg: string, isError?: boolean) => void;
@@ -941,7 +942,7 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
                   <span>{al.title}</span>
                 </div>
                 <span className="text-[10px] font-mono text-zinc-400">
-                  {new Date(al.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  {formatTimeIST(al.timestamp)}
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-zinc-600">{al.message}</p>
@@ -1003,7 +1004,7 @@ export default function WorkerMonitoringDashboard({ onNotify }: WorkerMonitoring
           Account ID: <span className="font-mono text-zinc-600">{data?.accountId}</span> &bull; Source: Cloudflare GraphQL API
         </div>
         <div>
-          Last updated: {data?.dataRetrievedAt ? new Date(data.dataRetrievedAt).toLocaleTimeString() : "Just now"}
+          Last updated: {data?.dataRetrievedAt ? formatTimeIST(data.dataRetrievedAt, true) : "Just now"}
         </div>
       </div>
     </div>

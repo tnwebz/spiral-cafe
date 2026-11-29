@@ -5,6 +5,7 @@
  */
 
 import { KotData, KotReceiptEngine } from "./kot";
+import { formatTimeIST } from "./dateUtils";
 
 export interface PrinterConnectionState {
   qzConnected: boolean;
@@ -97,7 +98,7 @@ export async function probePrinterConnectivity(config: {
   const printerModel = config.printerModel || "CN811-UEWB";
   const printerName = config.qzPrinterName || "CN811-UEWB";
 
-  const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const nowStr = formatTimeIST(new Date(), true);
 
   const qzOk = await connectQzTray();
 

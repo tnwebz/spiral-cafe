@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import AdminLayout from "@/components/Admin/AdminLayout";
+import { IST_TIMEZONE } from "@/lib/dateUtils";
 import Link from "next/link";
 import {
   FileSpreadsheet,
@@ -972,6 +973,7 @@ export default function AdminInventoryPage() {
               </div>
               <p className="text-xs text-[#E2C7BA]/80 font-mono mt-1">
                 {new Date(selectedDate + "T00:00:00").toLocaleDateString("en-IN", {
+                  timeZone: IST_TIMEZONE,
                   weekday: "long",
                   day: "numeric",
                   month: "long",
