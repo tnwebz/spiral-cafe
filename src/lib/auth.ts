@@ -184,7 +184,62 @@ export async function verifyAdminSession(req: NextRequest | Request): Promise<Ad
     }
   }
 
-  return verifyAdminTokenAsync(token);
+  const session = await verifyAdminTokenAsync(token);
+  if (session.authenticated) {
+    return session;
+  }
+
+  // 4. Fallback check for spiral_dm_token (Data Management elevated session)
+  let dmToken: string | undefined;
+  if ("cookies" in req && typeof (req as any).cookies?.get === "function") {
+    const dmCookie = (req as NextRequest).cookies.get("spiral_dm_token");
+    if (dmCookie?.value) {
+      dmToken = safeDecodeToken(dmCookie.value);
+    }
+  }
+  if (!dmToken && req.headers.get("cookie")) {
+    const cookies = parseCookieHeader(req.headers.get("cookie"));
+    const rawDm = cookies["spiral_dm_token"];
+    if (rawDm) {
+      dmToken = safeDecodeToken(rawDm);
+    }
+  }
+
+  if (dmToken) {
+    const parts = dmToken.split(".");
+    if (parts.length === 2) {
+      const [payload, signatureHex] = parts;
+      try {
+        const secret = getAuthSecret();
+        const encoder = new TextEncoder();
+        const key = await crypto.subtle.importKey(
+          "raw",
+          encoder.encode(secret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        const expectedBuffer = await crypto.subtle.sign("HMAC", key, encoder.encode(payload));
+        const expectedHex = bufToHex(expectedBuffer);
+        if (safeCompare(signatureHex, expectedHex)) {
+          const payloadParts = payload.split(":");
+          if (payloadParts.length === 3 && payloadParts[0] === "DM") {
+            const [, dmUser, expiryStr] = payloadParts;
+            const expiry = parseInt(expiryStr, 10);
+            if (!isNaN(expiry) && Date.now() <= expiry) {
+              return {
+                authenticated: true,
+                user: dmUser || "Admin Manager",
+                role: "ADMIN",
+              };
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  return { authenticated: false };
 }
 
 /**

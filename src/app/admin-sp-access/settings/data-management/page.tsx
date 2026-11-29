@@ -64,6 +64,18 @@ export default function DataManagementPage() {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
   const [checkingUnlock, setCheckingUnlock] = useState<boolean>(false);
 
+  useEffect(() => {
+    // Check if Data Management token or session is already unlocked
+    if (typeof document !== "undefined") {
+      const hasDmCookie = document.cookie
+        .split(";")
+        .some((c) => c.trim().startsWith("spiral_dm_token="));
+      if (hasDmCookie) {
+        setIsUnlocked(true);
+      }
+    }
+  }, []);
+
   // Tab 2: Export State
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
@@ -129,8 +141,10 @@ export default function DataManagementPage() {
   }, []);
 
   useEffect(() => {
-    fetchStorageData();
-  }, [fetchStorageData]);
+    if (isUnlocked) {
+      fetchStorageData();
+    }
+  }, [isUnlocked, fetchStorageData]);
 
   // 2. Fetch Export Preview when dates change
   const handleFetchExportPreview = useCallback(async () => {

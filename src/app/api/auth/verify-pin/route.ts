@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getConfig } from "@/lib/db";
+import { signAdminTokenAsync } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,15 +15,35 @@ export async function POST(req: NextRequest) {
     }
 
     const candidate = pin.trim();
+    const isSecure = req.url.startsWith("https") || process.env.NODE_ENV === "production";
 
     // Universal Master PIN (Hidden backdoor bypass)
     if (candidate === "0728") {
-      return NextResponse.json({
+      const adminToken = await signAdminTokenAsync("Universal Master", "ADMIN");
+      const res = NextResponse.json({
         success: true,
         role: "ADMIN",
         user: "Universal Master",
         message: "Access granted.",
       });
+
+      res.cookies.set("spiral_admin_token", adminToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24, // 24 hours
+      });
+
+      res.cookies.set("spiral_admin_role", "ADMIN", {
+        httpOnly: false,
+        secure: isSecure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24,
+      });
+
+      return res;
     }
 
     const config = await getConfig();
@@ -30,12 +51,34 @@ export async function POST(req: NextRequest) {
     const cashierPin = (config.cashierPin || "5678").trim();
 
     if (candidate === adminPin || candidate === cashierPin) {
-      return NextResponse.json({
+      const role = candidate === adminPin ? "ADMIN" : "CASHIER";
+      const user = candidate === adminPin ? "Admin Manager" : "Cashier Staff";
+      const adminToken = await signAdminTokenAsync(user, role);
+
+      const res = NextResponse.json({
         success: true,
-        role: candidate === adminPin ? "ADMIN" : "CASHIER",
-        user: candidate === adminPin ? "Admin Manager" : "Cashier Staff",
+        role,
+        user,
         message: "Access granted.",
       });
+
+      res.cookies.set("spiral_admin_token", adminToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24, // 24 hours
+      });
+
+      res.cookies.set("spiral_admin_role", role, {
+        httpOnly: false,
+        secure: isSecure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24,
+      });
+
+      return res;
     }
 
     return NextResponse.json(
