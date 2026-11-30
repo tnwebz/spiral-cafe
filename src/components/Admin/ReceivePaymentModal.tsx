@@ -26,6 +26,7 @@ interface ReceivePaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   order: Order | null;
+  orders?: Order[];
   onSuccess: (updatedOrder: Order) => void;
 }
 
@@ -33,6 +34,7 @@ export default function ReceivePaymentModal({
   isOpen,
   onClose,
   order,
+  orders,
   onSuccess,
 }: ReceivePaymentModalProps) {
   const [step, setStep] = useState<"FORM" | "SUCCESS">("FORM");
@@ -129,12 +131,16 @@ export default function ReceivePaymentModal({
     setIsPrintingBill(true);
     setBillPrintError(null);
 
+    const billOrderNumber = orders && orders.length > 1
+      ? orders.map(o => (o.orderNumber || "").replace(/^(ORD-|#)/, "")).filter(Boolean).join("+")
+      : (order.orderNumber ? order.orderNumber.replace(/^(ORD-|#)/, "") : String(order.id));
+
     const billPayload: CustomerBillPayload = {
       visitId: (order as any).visitId || `V-${order.id}`,
       billNumber:
         (order as any).billNumber ||
         (order.orderNumber ? order.orderNumber.replace(/^(ORD-|#)/, "") : String(Date.now()).slice(-4)),
-      orderNumber: order.orderNumber || String(order.id),
+      orderNumber: billOrderNumber || String(order.id),
       tableNumber: order.tableNumber || "T1",
       ...getBillDateTimeIST(),
       terminalName: "Billing 1",
@@ -143,7 +149,7 @@ export default function ReceivePaymentModal({
         name: it.name,
         quantity: it.quantity || 1,
         price: it.price || 0,
-        lineTotal: (it.price || 0) * (it.quantity || 1),
+        lineTotal: it.lineTotal || (it.price || 0) * (it.quantity || 1),
       })),
       totalItems: order.items?.length || 0,
       totalQuantity: order.items?.reduce((acc, it) => acc + (it.quantity || 1), 0) || 0,
@@ -212,6 +218,10 @@ export default function ReceivePaymentModal({
     );
   };
 
+  const orderHeaderSubtitle = orders && orders.length > 1
+    ? `${orders.length} Orders (${orders.map(o => (o.orderNumber || "").replace(/^(ORD-|#)/, "")).filter(Boolean).map(n => `#${n}`).join(", ")})`
+    : (order?.orderNumber ? (order.orderNumber.startsWith("#") ? order.orderNumber : `#${order.orderNumber}`) : "");
+
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
       <div className="bg-white rounded-3xl border border-[#CA340A]/20 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
@@ -226,7 +236,7 @@ export default function ReceivePaymentModal({
                 {step === "FORM" ? "Receive Settlement Payment" : "Payment Successful"}
               </h3>
               <p className="text-xs text-[#E2C7BA]">
-                Table {order.tableNumber} • {order.orderNumber}
+                Table {order.tableNumber} {orderHeaderSubtitle ? `• ${orderHeaderSubtitle}` : ""}
               </p>
             </div>
           </div>

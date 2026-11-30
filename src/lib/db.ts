@@ -1961,15 +1961,20 @@ export async function updateOrderStatus(
   }
 
   const validTransitions: Record<OrderStatus, OrderStatus[]> = {
-    PENDING: ["PREPARING", "CANCELLED"],
-    PREPARING: ["READY", "CANCELLED"],
+    PENDING: ["PREPARING", "READY", "COMPLETED", "CANCELLED"],
+    PREPARING: ["READY", "COMPLETED", "CANCELLED"],
     READY: ["COMPLETED", "PREPARING", "PENDING", "CANCELLED"],
     COMPLETED: ["PREPARING", "PENDING"],
     CANCELLED: [],
   };
 
   const currentStatus = current.status as OrderStatus;
-  if (!validTransitions[currentStatus]?.includes(newStatus)) {
+  const isAdminOrSystem = actor === "admin" || actor === "system";
+  const isAllowedAdminTransition =
+    isAdminOrSystem &&
+    (newStatus === "COMPLETED" || newStatus === "CANCELLED" || newStatus === "READY" || newStatus === "PREPARING");
+
+  if (!isAllowedAdminTransition && !validTransitions[currentStatus]?.includes(newStatus)) {
     throw new Error(`Invalid transition: cannot transition order from ${current.status} to ${newStatus}.`);
   }
 

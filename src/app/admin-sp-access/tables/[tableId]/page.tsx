@@ -789,13 +789,25 @@ export default function TableDetailPage() {
   const displayPendingValue = billing ? billing.pendingValue : 0;
   const displayTotalVisitValue = billing ? billing.totalVisitValue : order?.grandTotal || 0;
 
-  // Order object passed to payment modal with authoritative total
+  // Order object passed to payment modal with authoritative total and all items from all visit orders
   const combinedOrderForPayment: Order | null = order
     ? {
         ...order,
+        items: allVisitItems.map((it) => ({
+          id: (it as any).id || (it as any).productId || "",
+          productId: (it as any).productId || (it as any).id || "",
+          name: it.name,
+          price: Number(it.price) || 0,
+          quantity: Number(it.quantity) || 1,
+          lineTotal: Number(it.lineTotal) || (Number(it.price) || 0) * (Number(it.quantity) || 1),
+          notes: it.notes || "",
+          round: (it as any).round || 1,
+          orderNumber: (it as any).orderNumber || order.orderNumber,
+        })),
         grandTotal: displayAcceptedGrandTotal > 0 ? displayAcceptedGrandTotal : displayTotalVisitValue,
-        subtotal: displayAcceptedSubtotal,
+        subtotal: displayAcceptedSubtotal > 0 ? displayAcceptedSubtotal : displayTotalVisitValue,
         tax: displayAcceptedTax,
+        packagingFee: displayAcceptedPackaging,
       }
     : null;
 
@@ -1804,6 +1816,7 @@ export default function TableDetailPage() {
         isOpen={paymentModalOpen}
         onClose={() => setPaymentModalOpen(false)}
         order={combinedOrderForPayment}
+        orders={orders}
         onSuccess={() => {
           // Once payment is confirmed, table returns to WHITE, redirect to table grid
           router.push("/admin-sp-access/tables");

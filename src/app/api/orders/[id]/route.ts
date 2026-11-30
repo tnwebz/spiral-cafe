@@ -92,11 +92,11 @@ export async function PATCH(
     }
 
     const body = await req.json().catch(() => ({}));
-    const { status, reason, notes } = body;
+    const { status, reason, notes, paymentStatus, paymentMethod } = body;
 
-    if (!status) {
+    if (!status && !paymentStatus) {
       return NextResponse.json(
-        { success: false, error: "Status is required." },
+        { success: false, error: "Status or paymentStatus is required." },
         { status: 400 }
       );
     }
@@ -114,11 +114,6 @@ export async function PATCH(
       }
     }
 
-    // If order is already in the requested status, return success
-    if (order.status === status) {
-      return NextResponse.json({ success: true, order });
-    }
-
     const actor = adminSession.authenticated
       ? adminSession.role === "KITCHEN"
         ? "kitchen"
@@ -126,20 +121,73 @@ export async function PATCH(
       : "system";
     const actorName = adminSession.authenticated ? adminSession.user || "admin" : "customer";
 
-    const updatedOrder = await updateOrderStatus(order.id, status as OrderStatus, actor, actorName);
+    let updatedOrder = order;
+
+    // Update status if different from current status
+    if (status && order.status !== status) {
+      updatedOrder = await updateOrderStatus(order.id, status as OrderStatus, actor, actorName);
+    }
+
+    // If payment status is provided or order is completed by admin with paymentStatus PAID
+    const nowIso = new Date().toISOString();
+    const orderUpdates: any = {};
+
+    if (paymentStatus) {
+      orderUpdates.payment_status = paymentStatus;
+      if (paymentStatus === "PAID") {
+        orderUpdates.paid_at = nowIso;
+        orderUpdates.payment_method = paymentMethod || order.paymentMethod || "CASH";
+      }
+    }
 
     // If reason or additional note is provided, update notes in Supabase
     if (reason || notes) {
       const extraNote = reason ? `[CANCEL_REASON:${reason.trim()}]` : `[NOTE:${notes.trim()}]`;
-      const combinedNotes = updatedOrder.notes ? `${updatedOrder.notes} ${extraNote}` : extraNote;
+      const baseNotes = updatedOrder.notes || "";
+      const combinedNotes = baseNotes.includes(extraNote) ? baseNotes : (baseNotes ? `${baseNotes} ${extraNote}` : extraNote);
+      orderUpdates.notes = combinedNotes;
+    }
+
+    if (Object.keys(orderUpdates).length > 0) {
+      orderUpdates.updated_at = nowIso;
       try {
         await supabaseAdmin
           .from("orders")
-          .update({ notes: combinedNotes, updated_at: new Date().toISOString() })
+          .update(orderUpdates)
           .eq("id", order.id);
-        updatedOrder.notes = combinedNotes;
-      } catch (noteErr) {
-        console.warn("Failed to update extra note on order:", noteErr);
+
+        if (orderUpdates.notes) updatedOrder.notes = orderUpdates.notes;
+        if (orderUpdates.payment_status) updatedOrder.paymentStatus = orderUpdates.payment_status;
+        if (orderUpdates.payment_method) updatedOrder.paymentMethod = orderUpdates.payment_method;
+        if (orderUpdates.paid_at) updatedOrder.paidAt = orderUpdates.paid_at;
+      } catch (patchErr) {
+        console.warn("Failed to update extra order fields in Supabase:", patchErr);
+      }
+    }
+
+    // Record payment audit if payment is confirmed as PAID
+    if (paymentStatus === "PAID" && order.paymentStatus !== "PAID") {
+      try {
+        const txnId = `CASH-PRV-${Date.now().toString().slice(-6)}`;
+        await supabaseAdmin.from("payments" as any).insert({
+          order_id: order.id,
+          provider: paymentMethod === "ONLINE" ? "EDC_PAYMENT_MACHINE" : "CASH_COUNTER",
+          provider_order_id: order.orderNumber,
+          provider_payment_id: txnId,
+          amount: order.grandTotal,
+          currency: "INR",
+          status: "COMPLETED",
+          payment_method: paymentMethod || "CASH",
+          metadata: {
+            amountReceived: order.grandTotal,
+            confirmedBy: actorName,
+            confirmedAt: nowIso,
+            tableNumber: order.tableNumber,
+            orderType: order.orderType,
+          },
+        });
+      } catch (payAuditErr) {
+        console.warn("Payment audit record warning:", payAuditErr);
       }
     }
 

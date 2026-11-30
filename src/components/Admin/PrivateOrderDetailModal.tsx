@@ -188,6 +188,7 @@ export default function PrivateOrderDetailModal({
         body: JSON.stringify({
           status: "COMPLETED",
           paymentStatus: "PAID",
+          paymentMethod: "CASH",
           notes: `${currentOrder.notes || ""} [PAYMENT_RECEIVED:COMPLETED_AT_${Date.now()}]`,
         }),
       });
