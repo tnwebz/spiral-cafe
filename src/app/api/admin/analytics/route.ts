@@ -373,10 +373,84 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
       .slice(0, 15);
 
-    // Full product sold history for inventory buying
-    const productSoldHistory = [...soldItems]
+    // Helper to strip (parcel) tags from product name
+    const cleanProductName = (name: string): string => {
+      return name
+        .replace(/\s*-\s*\(\s*parcel\s*\)/gi, "")
+        .replace(/\s*\(\s*parcel\s*\)/gi, "")
+        .replace(/\s*\[\s*parcel\s*\]/gi, "")
+        .trim();
+    };
+
+    // Dedicated Product Sold Analytics map (consolidating Dine-in & Parcel into single rows)
+    const productSoldMap: Record<
+      string,
+      {
+        id: string;
+        name: string;
+        category: string;
+        image: string;
+        quantity: number;
+        dineInQuantity: number;
+        parcelQuantity: number;
+        revenue: number;
+        unitPrice: number;
+      }
+    > = {};
+
+    nonCancelledOrders.forEach((o) => {
+      const isTakeawayOrder =
+        o.tableNumber === "TAKEAWAY" ||
+        (o.notes || "").includes("[TAKEAWAY]") ||
+        (o as any).orderType === "TAKEAWAY";
+
+      (o.items || []).forEach((it) => {
+        if (!it.name) return;
+
+        const isParcel =
+          isTakeawayOrder ||
+          it.name.toLowerCase().includes("(parcel)") ||
+          Boolean((it as any).isParcel) ||
+          (it.notes || "").toLowerCase().includes("parcel");
+
+        const cleanName = cleanProductName(it.name);
+        const cleanKey = cleanName.toLowerCase();
+        const catalogItem = catalogMap.get(cleanKey);
+
+        if (!productSoldMap[cleanKey]) {
+          productSoldMap[cleanKey] = {
+            id: catalogItem?.id || cleanKey,
+            name: catalogItem?.name || cleanName,
+            category: catalogItem?.category || (it as any).category || "SPECIALS",
+            image: catalogItem?.image || (it as any).image || "",
+            quantity: 0,
+            dineInQuantity: 0,
+            parcelQuantity: 0,
+            revenue: 0,
+            unitPrice: Number((it as any).unitPrice || it.price) || catalogItem?.price || 0,
+          };
+        } else if (productSoldMap[cleanKey].category === "SPECIALS" && catalogItem?.category) {
+          productSoldMap[cleanKey].category = catalogItem.category;
+        }
+
+        const qty = Number(it.quantity) || 1;
+        const price = Number((it as any).unitPrice || it.price) || productSoldMap[cleanKey].unitPrice;
+        const lineTotal = Number(it.lineTotal) || price * qty;
+
+        productSoldMap[cleanKey].quantity += qty;
+        productSoldMap[cleanKey].revenue += lineTotal;
+        if (isParcel) {
+          productSoldMap[cleanKey].parcelQuantity += qty;
+        } else {
+          productSoldMap[cleanKey].dineInQuantity += qty;
+        }
+      });
+    });
+
+    // Full product sold history for Product Sold Analytics table (single row with total, dine-in & parcel)
+    const productSoldHistory = Object.values(productSoldMap)
       .filter((i) => i.quantity > 0)
-      .sort((a, b) => b.quantity - a.quantity);
+      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue);
 
     // Products not sold in period
     const notSoldItems: Array<{ id: string; name: string; category: string; price: number; quantity: number }> = [];

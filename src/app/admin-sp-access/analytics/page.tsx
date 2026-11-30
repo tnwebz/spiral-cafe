@@ -52,6 +52,8 @@ interface ProductItem {
   category: string;
   image: string;
   quantity: number;
+  dineInQuantity?: number;
+  parcelQuantity?: number;
   revenue: number;
   unitPrice: number;
 }
@@ -214,11 +216,63 @@ export default function SalesAndAnalyticsPage() {
     return raw.sort((a, b) => (b.quantity || 0) - (a.quantity || 0));
   }, [data?.trendingItems, trendingMetric]);
 
-  // Comprehensive Product Sold Analytics stats and category breakdown
-  const categoryStats = useMemo(() => {
-    const list = data?.productSoldHistory && data.productSoldHistory.length > 0
+  // Consolidate productSoldHistory (combining dine-in and parcel into a single row)
+  const consolidatedSoldHistory = useMemo(() => {
+    const rawList = data?.productSoldHistory && data.productSoldHistory.length > 0
       ? data.productSoldHistory
       : (data?.trendingItems || []);
+
+    const cleanProductName = (name: string): string => {
+      return name
+        .replace(/\s*-\s*\(\s*parcel\s*\)/gi, "")
+        .replace(/\s*\(\s*parcel\s*\)/gi, "")
+        .replace(/\s*\[\s*parcel\s*\]/gi, "")
+        .trim();
+    };
+
+    const map: Record<string, ProductItem> = {};
+
+    rawList.forEach((item) => {
+      const cleanName = cleanProductName(item.name);
+      const key = cleanName.toLowerCase();
+      const isParcelTagged = item.name.toLowerCase().includes("(parcel)") || item.name.toLowerCase().includes("[parcel]");
+      const itemQty = Number(item.quantity) || 0;
+      const dineIn = item.dineInQuantity !== undefined
+        ? Number(item.dineInQuantity)
+        : (isParcelTagged ? 0 : itemQty);
+      const parcel = item.parcelQuantity !== undefined
+        ? Number(item.parcelQuantity)
+        : (isParcelTagged ? itemQty : 0);
+
+      if (!map[key]) {
+        map[key] = {
+          ...item,
+          name: cleanName,
+          quantity: itemQty,
+          dineInQuantity: dineIn,
+          parcelQuantity: parcel,
+          revenue: Number(item.revenue) || 0,
+        };
+      } else {
+        map[key].quantity += itemQty;
+        map[key].dineInQuantity = (map[key].dineInQuantity || 0) + dineIn;
+        map[key].parcelQuantity = (map[key].parcelQuantity || 0) + parcel;
+        map[key].revenue += Number(item.revenue) || 0;
+        if (map[key].category === "SPECIALS" && item.category && item.category !== "SPECIALS") {
+          map[key].category = item.category;
+        }
+        if (!map[key].image && item.image) {
+          map[key].image = item.image;
+        }
+      }
+    });
+
+    return Object.values(map);
+  }, [data?.productSoldHistory, data?.trendingItems]);
+
+  // Comprehensive Product Sold Analytics stats and category breakdown
+  const categoryStats = useMemo(() => {
+    const list = consolidatedSoldHistory;
 
     const map: Record<string, { category: string; quantity: number; revenue: number; itemsCount: number }> = {};
     let totalQty = 0;
@@ -247,12 +301,10 @@ export default function SalesAndAnalyticsPage() {
       totalRev,
       topCategory,
     };
-  }, [data?.productSoldHistory, data?.trendingItems]);
+  }, [consolidatedSoldHistory]);
 
   const displayedProducts = useMemo(() => {
-    const list = data?.productSoldHistory && data.productSoldHistory.length > 0
-      ? [...data.productSoldHistory]
-      : [...(data?.trendingItems || [])];
+    const list = [...consolidatedSoldHistory];
 
     let filtered = list.filter((item) => {
       const matchSearch =
@@ -271,7 +323,7 @@ export default function SalesAndAnalyticsPage() {
     }
 
     return filtered;
-  }, [data?.productSoldHistory, data?.trendingItems, productSearch, selectedCategory, productSortBy]);
+  }, [consolidatedSoldHistory, productSearch, selectedCategory, productSortBy]);
 
   if (checkingUnlock) {
     return (
@@ -881,9 +933,19 @@ export default function SalesAndAnalyticsPage() {
 
                           {/* Units Sold */}
                           <td className="py-3 px-4 text-center">
-                            <span className="font-heading font-extrabold text-sm text-zinc-950 px-2.5 py-1 rounded-xl bg-zinc-100">
-                              {item.quantity}
-                            </span>
+                            <div className="inline-flex flex-col items-center justify-center gap-1">
+                              <span className="font-heading font-extrabold text-sm text-zinc-950 px-3 py-1 rounded-xl bg-zinc-100 shadow-2xs min-w-[38px]">
+                                {item.quantity}
+                              </span>
+                              <div className="flex items-center gap-1.5 text-[10px] font-semibold whitespace-nowrap">
+                                <span className="text-zinc-600 bg-zinc-50 border border-zinc-200/70 px-1.5 py-0.5 rounded-md">
+                                  Dine-in: <strong className="text-zinc-900 font-bold">{item.dineInQuantity ?? item.quantity}</strong>
+                                </span>
+                                <span className="text-amber-700 bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded-md">
+                                  Parcel: <strong className="text-amber-900 font-bold">{item.parcelQuantity ?? 0}</strong>
+                                </span>
+                              </div>
+                            </div>
                           </td>
 
                           {/* Total Revenue */}
