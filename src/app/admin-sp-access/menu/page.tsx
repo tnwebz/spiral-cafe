@@ -34,6 +34,21 @@ export default function AdminMenuPage() {
   const [deletingItem, setDeletingItem] = useState<DynamicMenuItem | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [isCreateComboOpen, setIsCreateComboOpen] = useState(false);
+  const [menuCategories, setMenuCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [isCreateCatOpen, setIsCreateCatOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [creatingCat, setCreatingCat] = useState(false);
+  const [catNotice, setCatNotice] = useState<string | null>(null);
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const res = await fetch("/api/menu/categories", { cache: "no-store" });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.categories)) {
+        setMenuCategories(data.categories);
+      }
+    } catch {}
+  }, []);
 
   const fetchMenu = useCallback(async () => {
     try {
@@ -55,6 +70,7 @@ export default function AdminMenuPage() {
 
   useEffect(() => {
     fetchMenu();
+    fetchCategories();
 
     const supabase = getSupabaseBrowserClient();
     const channel = supabase
@@ -127,8 +143,40 @@ export default function AdminMenuPage() {
     }
   };
 
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim() || creatingCat) return;
+    setCreatingCat(true);
+    try {
+      const res = await fetch("/api/menu/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCatName.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.error || "Failed to create category.");
+        return;
+      }
+      setNewCatName("");
+      setIsCreateCatOpen(false);
+      setCatNotice(`Category "${data.category.name}" created & synced to Inventory!`);
+      setTimeout(() => setCatNotice(null), 4000);
+      await fetchCategories();
+    } catch {
+      alert("Error creating category.");
+    } finally {
+      setCreatingCat(false);
+    }
+  };
+
   const safeItems = Array.isArray(items) ? items : [];
-  const categories = Array.from(new Set(safeItems.map((it) => it.categoryName))).sort();
+  const categories = Array.from(
+    new Set([
+      ...safeItems.map((it) => it.categoryName),
+      ...menuCategories.map((c) => c.name),
+    ])
+  ).sort();
 
   const filteredItems = safeItems.filter((it) => {
     const q = searchQuery.toLowerCase();
@@ -169,6 +217,16 @@ export default function AdminMenuPage() {
 
             <button
               type="button"
+              onClick={() => setIsCreateCatOpen(true)}
+              className="flex items-center gap-2 px-3.5 py-2.5 bg-[#2C1710] hover:bg-black text-white rounded-xl text-xs font-heading font-extrabold shadow-md transition-all active:scale-95 cursor-pointer"
+              title="Create a new menu category (also syncs to Inventory)"
+            >
+              <Tag size={15} />
+              <span>+ NEW CATEGORY</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsCreateComboOpen(true)}
               className="flex items-center gap-2 px-3.5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl text-xs font-heading font-extrabold shadow-md transition-all active:scale-95 cursor-pointer"
               title="Create a bundled combo package"
@@ -186,6 +244,14 @@ export default function AdminMenuPage() {
             </Link>
           </div>
         </div>
+
+        {/* Category Creation Notice */}
+        {catNotice && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs font-bold text-emerald-800 flex items-center gap-2">
+            <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+            <span>{catNotice}</span>
+          </div>
+        )}
 
         {/* Filters Bar */}
         <div className="bg-white p-4 rounded-2xl border border-[#CA340A]/15 shadow-xs space-y-3">
@@ -438,6 +504,61 @@ export default function AdminMenuPage() {
         menuItems={items}
         onComboCreated={fetchMenu}
       />
+
+      {/* CREATE CATEGORY MODAL */}
+      {isCreateCatOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-200 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#CA340A]/10 text-[#CA340A] flex items-center justify-center">
+                <Tag size={20} />
+              </div>
+              <div>
+                <h3 className="font-heading font-extrabold text-base text-[#2C1710]">
+                  Create New Category
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Adds a new category to Menu Management and syncs it to Inventory.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateCategory} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-zinc-700 mb-1">
+                  Category Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="e.g. Desserts, Mocktails, Wraps"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFF9F5] border border-zinc-200 text-xs font-semibold text-zinc-900 focus:border-[#CA340A] focus:outline-none"
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateCatOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-600 hover:bg-zinc-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingCat || !newCatName.trim()}
+                  className="px-5 py-2 rounded-xl bg-[#CA340A] hover:bg-[#A82806] text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {creatingCat ? "Creating..." : "Create Category"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AdminLayout>
   );
 }

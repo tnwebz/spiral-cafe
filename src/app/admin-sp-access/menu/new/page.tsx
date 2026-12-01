@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -59,6 +59,18 @@ export default function AddMenuItemPage() {
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [categoryOptions, setCategoryOptions] = useState(CATEGORY_OPTIONS);
+
+  useEffect(() => {
+    fetch("/api/menu/categories", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.categories) && d.categories.length > 0) {
+          setCategoryOptions(d.categories);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -115,7 +127,7 @@ export default function AddMenuItemPage() {
     setSaving(true);
     setFormError("");
 
-    const selectedCat = CATEGORY_OPTIONS.find((c) => c.id === categoryId) || {
+    const selectedCat = categoryOptions.find((c) => c.id === categoryId) || {
       id: categoryId,
       name: categoryId,
     };
@@ -262,7 +274,7 @@ export default function AddMenuItemPage() {
                     onChange={(e) => setCategoryId(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#FFF9F5] border border-[#CA340A]/20 focus:border-[#CA340A] rounded-xl text-xs font-semibold text-[#2C1710]"
                   >
-                    {CATEGORY_OPTIONS.map((c) => (
+                    {categoryOptions.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>

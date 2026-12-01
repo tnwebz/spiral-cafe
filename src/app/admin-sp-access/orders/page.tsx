@@ -561,7 +561,7 @@ export default function AdminOrdersPage() {
         {/* ========================================================= */}
         {/* MASTER-DETAIL SPLIT CONTAINER (Left: Cards, Right: Inspector) */}
         {/* ========================================================= */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-[75vh]">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 items-start min-h-[75vh]">
           {/* LEFT COLUMN: ORDER CARDS LIST (5 Cols on LG) */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-zinc-200/80 shadow-xs flex flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
@@ -761,8 +761,8 @@ export default function AdminOrdersPage() {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: DETAIL INSPECTOR (7 Cols on LG) */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-zinc-200/80 shadow-xs flex flex-col overflow-hidden">
+          {/* RIGHT COLUMN: DETAIL INSPECTOR (7 Cols on LG, sticky so it stays in view while scrolling list) */}
+          <div className="lg:col-span-7 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] bg-white rounded-2xl border border-zinc-200/80 shadow-xs flex flex-col overflow-hidden">
             {!selectedOrder ? (
               <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 text-xs p-8 text-center">
                 <Receipt size={36} className="mb-2 opacity-40" />
@@ -822,7 +822,7 @@ export default function AdminOrdersPage() {
 
                 {/* TAB 1: ORDERS CONTENT */}
                 {detailTab === "ORDERS" && (
-                  <div className="flex-1 flex flex-col justify-between overflow-hidden">
+                  <div className="flex-1 flex flex-col overflow-hidden min-h-0">
                     <div className="p-5 overflow-y-auto space-y-5">
                       {/* Print Feedback Banner */}
                       {printFeedback && printFeedback.id === selectedOrder.id && (
