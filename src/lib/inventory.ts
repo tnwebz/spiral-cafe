@@ -171,17 +171,34 @@ export async function updateInventoryCategory(
   id: string,
   patch: Partial<InventoryCategory>,
 ): Promise<InventoryCategory | null> {
+  const now = new Date().toISOString();
+  const cleanPatch: Partial<InventoryCategory> = {};
+  if (patch.code !== undefined) cleanPatch.code = String(patch.code).trim().toUpperCase();
+  if (patch.name !== undefined) cleanPatch.name = String(patch.name).trim();
+  if (patch.display_order !== undefined) cleanPatch.display_order = Number(patch.display_order);
+  if (patch.is_active !== undefined) cleanPatch.is_active = Boolean(patch.is_active);
+
   if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      const { data, error } = await admin
-        .from("inventory_categories")
-        .update({ ...patch, updated_at: new Date().toISOString() })
-        .eq("id", id)
-        .select()
-        .single();
-      if (!error && data) return data as InventoryCategory;
-    } catch {}
+    const admin = getSupabaseAdminClient() as any;
+    const { data, error } = await admin
+      .from("inventory_categories")
+      .update({ ...cleanPatch, updated_at: now })
+      .eq("id", id)
+      .select()
+      .single();
+    if (error) {
+      throw new Error(`Failed to update category: ${error.message}`);
+    }
+    if (data && cleanPatch.name) {
+      try {
+        await admin
+          .from("inventory_day_items")
+          .update({ category_name: cleanPatch.name, updated_at: now })
+          .eq("category_id", id);
+      } catch {}
+    }
+    if (data) return data as InventoryCategory;
+    return null;
   }
 
   const store = readLocalStore();
@@ -189,8 +206,8 @@ export async function updateInventoryCategory(
   if (idx === -1) return null;
   store.categories[idx] = {
     ...store.categories[idx],
-    ...patch,
-    updated_at: new Date().toISOString(),
+    ...cleanPatch,
+    updated_at: now,
   };
   writeLocalStore(store);
   return store.categories[idx];
@@ -231,6 +248,103 @@ export async function createInventoryIngredient(
     "id" | "item_number" | "created_at" | "updated_at"
   >,
 ): Promise<InventoryIngredient> {
+  const now = new Date().toISOString();
+  const parsedCost =
+    item.cost_per_unit !== undefined &&
+    item.cost_per_unit !== null &&
+    !isNaN(Number(item.cost_per_unit))
+      ? Number(item.cost_per_unit)
+      : null;
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: existingMax } = await admin
+      .from("inventory_ingredients")
+      .select("item_number")
+      .order("item_number", { ascending: false })
+      .limit(1);
+    const maxNum =
+      existingMax && existingMax.length > 0
+        ? Number(existingMax[0].item_number || 0)
+        : 0;
+    const nextNumber = maxNum + 1;
+    const id = `ing_${nextNumber}_${Math.random().toString(36).slice(2, 6)}`;
+
+    const dbPayload = {
+      id,
+      item_number: nextNumber,
+      name: item.name.trim(),
+      category_id: item.category_id,
+      unit: item.unit.trim(),
+      cost_per_unit: parsedCost,
+      purchase_unit: item.purchase_unit || null,
+      package_conversion_ratio: item.package_conversion_ratio ?? null,
+      min_stock_level: Number(item.min_stock_level) || 0,
+      display_order: item.display_order || nextNumber,
+      is_active: true,
+      notes: item.notes || null,
+      created_at: now,
+      updated_at: now,
+    };
+
+    const { data, error } = await admin
+      .from("inventory_ingredients")
+      .insert(dbPayload)
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to create ingredient in Supabase");
+    }
+
+    // Attach to any existing unfinalized days (today / future)
+    try {
+      const todayStr = getKolkataDateString();
+      const { data: openDays } = await admin
+        .from("inventory_days")
+        .select("id, total_active_ingredients")
+        .gte("date", todayStr)
+        .neq("status", "FINALIZED");
+      const { data: cat } = await admin
+        .from("inventory_categories")
+        .select("name")
+        .eq("id", dbPayload.category_id)
+        .maybeSingle();
+
+      if (openDays && openDays.length > 0) {
+        for (const d of openDays) {
+          await admin.from("inventory_day_items").upsert({
+            id: `item_${d.id}_${dbPayload.id}`,
+            inventory_day_id: d.id,
+            ingredient_id: dbPayload.id,
+            ingredient_number: dbPayload.item_number,
+            ingredient_name: dbPayload.name,
+            category_id: dbPayload.category_id,
+            category_name: cat?.name || "Other",
+            unit: dbPayload.unit,
+            opening_qty: 0,
+            purchased_qty: 0,
+            wastage_qty: 0,
+            closing_actual_qty: null,
+            calculated_used_qty: null,
+            unit_cost: parsedCost,
+            is_counted: false,
+            created_at: now,
+            updated_at: now,
+          });
+          await admin
+            .from("inventory_days")
+            .update({
+              total_active_ingredients: (d.total_active_ingredients || 0) + 1,
+              updated_at: now,
+            })
+            .eq("id", d.id);
+        }
+      }
+    } catch {}
+
+    return data as InventoryIngredient;
+  }
+
   const store = readLocalStore();
   const nextNumber =
     store.ingredients.reduce((max, i) => Math.max(max, i.item_number || 0), 0) +
@@ -241,63 +355,12 @@ export async function createInventoryIngredient(
     id,
     item_number: nextNumber,
     ...item,
-    cost_per_unit:
-      item.cost_per_unit !== undefined && item.cost_per_unit !== null
-        ? Number(item.cost_per_unit)
-        : null,
+    cost_per_unit: parsedCost,
     is_active: true,
     display_order: item.display_order || nextNumber,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    created_at: now,
+    updated_at: now,
   };
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      const { data, error } = await admin
-        .from("inventory_ingredients")
-        .insert(newIng)
-        .select()
-        .single();
-      if (!error && data) {
-        // Also ensure ingredient is attached to today's active register
-        try {
-          const todayStr = getKolkataDateString();
-          const { data: todayDay } = await admin
-            .from("inventory_days")
-            .select("id")
-            .eq("date", todayStr)
-            .maybeSingle();
-          if (todayDay) {
-            const { data: cat } = await admin
-              .from("inventory_categories")
-              .select("name")
-              .eq("id", newIng.category_id)
-              .maybeSingle();
-            await admin.from("inventory_day_items").insert({
-              id: `item_${todayDay.id}_${newIng.id}`,
-              inventory_day_id: todayDay.id,
-              ingredient_id: newIng.id,
-              ingredient_number: newIng.item_number,
-              ingredient_name: newIng.name,
-              category_id: newIng.category_id,
-              category_name: cat?.name || "Other",
-              unit: newIng.unit,
-              opening_qty: 0,
-              purchased_qty: 0,
-              wastage_qty: 0,
-              closing_actual_qty: null,
-              calculated_used_qty: null,
-              is_counted: false,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            });
-          }
-        } catch {}
-        return data as InventoryIngredient;
-      }
-    } catch {}
-  }
 
   store.ingredients.push(newIng);
 
@@ -320,9 +383,10 @@ export async function createInventoryIngredient(
       wastage_qty: 0,
       closing_actual_qty: null,
       calculated_used_qty: null,
+      unit_cost: parsedCost,
       is_counted: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: now,
+      updated_at: now,
     };
     store.dayItems.push(dayItem);
     todayDay.total_active_ingredients =
@@ -337,69 +401,202 @@ export async function updateInventoryIngredient(
   id: string,
   patch: Partial<InventoryIngredient>,
 ): Promise<InventoryIngredient | null> {
+  const now = new Date().toISOString();
+  const parsedCost =
+    patch.cost_per_unit !== undefined
+      ? patch.cost_per_unit === null ||
+        patch.cost_per_unit === ("" as any) ||
+        isNaN(Number(patch.cost_per_unit))
+        ? null
+        : Number(patch.cost_per_unit)
+      : undefined;
+
+  // Whitelist strictly valid DB columns
+  const dbPatch: Record<string, any> = { updated_at: now };
+  if (patch.name !== undefined && patch.name !== null)
+    dbPatch.name = String(patch.name).trim();
+  if (patch.category_id !== undefined && patch.category_id !== null)
+    dbPatch.category_id = patch.category_id;
+  if (patch.unit !== undefined && patch.unit !== null)
+    dbPatch.unit = String(patch.unit).trim();
+  if (parsedCost !== undefined) dbPatch.cost_per_unit = parsedCost;
+  if (patch.purchase_unit !== undefined)
+    dbPatch.purchase_unit = patch.purchase_unit || null;
+  if (patch.package_conversion_ratio !== undefined)
+    dbPatch.package_conversion_ratio =
+      patch.package_conversion_ratio !== null
+        ? Number(patch.package_conversion_ratio)
+        : null;
+  if (patch.min_stock_level !== undefined)
+    dbPatch.min_stock_level = Number(patch.min_stock_level) || 0;
+  if (patch.display_order !== undefined)
+    dbPatch.display_order = Number(patch.display_order);
+  if (patch.is_active !== undefined)
+    dbPatch.is_active = Boolean(patch.is_active);
+  if (patch.notes !== undefined) dbPatch.notes = patch.notes || null;
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: existing, error: fetchErr } = await admin
+      .from("inventory_ingredients")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchErr) {
+      throw new Error(`Database error loading ingredient: ${fetchErr.message}`);
+    }
+    if (!existing) {
+      return null;
+    }
+
+    const { data: updated, error: updateErr } = await admin
+      .from("inventory_ingredients")
+      .update(dbPatch)
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (updateErr || !updated) {
+      throw new Error(
+        `Failed to save ingredient details: ${updateErr?.message || "Unknown error"}`,
+      );
+    }
+
+    // Sync Name, Unit, Category to inventory_day_items and inventory_purchases
+    const dayItemSync: Record<string, any> = { updated_at: now };
+    if (dbPatch.name) dayItemSync.ingredient_name = dbPatch.name;
+    if (dbPatch.unit) dayItemSync.unit = dbPatch.unit;
+    if (dbPatch.category_id) {
+      dayItemSync.category_id = dbPatch.category_id;
+      const { data: cat } = await admin
+        .from("inventory_categories")
+        .select("name")
+        .eq("id", dbPatch.category_id)
+        .maybeSingle();
+      if (cat?.name) dayItemSync.category_name = cat.name;
+    }
+
+    if (Object.keys(dayItemSync).length > 1) {
+      try {
+        await admin
+          .from("inventory_day_items")
+          .update(dayItemSync)
+          .eq("ingredient_id", id);
+      } catch {}
+    }
+
+    if (dbPatch.name || dbPatch.unit) {
+      const purchaseSync: Record<string, any> = {};
+      if (dbPatch.name) purchaseSync.ingredient_name = dbPatch.name;
+      if (dbPatch.unit) purchaseSync.unit = dbPatch.unit;
+      try {
+        await admin
+          .from("inventory_purchases")
+          .update(purchaseSync)
+          .eq("ingredient_id", id);
+      } catch {}
+    }
+
+    // Recompute unfinalized day items if base cost changed
+    if (parsedCost !== undefined) {
+      try {
+        const { data: unfinalizedDays } = await admin
+          .from("inventory_days")
+          .select("id, date")
+          .neq("status", "FINALIZED");
+        if (unfinalizedDays && unfinalizedDays.length > 0) {
+          for (const d of unfinalizedDays) {
+            const { data: dItem } = await admin
+              .from("inventory_day_items")
+              .select("*")
+              .eq("inventory_day_id", d.id)
+              .eq("ingredient_id", id)
+              .maybeSingle();
+            if (dItem) {
+              const { data: dayPurchases } = await admin
+                .from("inventory_purchases")
+                .select("*")
+                .eq("date", d.date)
+                .eq("ingredient_id", id);
+              if (!dayPurchases || dayPurchases.length === 0) {
+                const fifoRes = computeItemFifoValuation(
+                  dItem as InventoryDayItem,
+                  undefined,
+                  parsedCost,
+                  [],
+                  d.date,
+                );
+                await admin
+                  .from("inventory_day_items")
+                  .update({
+                    unit_cost: fifoRes.unitCost,
+                    opening_stock_value: fifoRes.openingStockValue,
+                    available_batches: fifoRes.availableBatches,
+                    closing_batches: fifoRes.closingBatches,
+                    closing_stock_value: fifoRes.closingStockValue,
+                    used_cost: fifoRes.usedCost,
+                    wastage_cost: fifoRes.wastageCost,
+                    used_breakdown: fifoRes.usedBreakdown || null,
+                    closing_breakdown: fifoRes.closingBreakdown || null,
+                    wastage_breakdown: fifoRes.wastageBreakdown || null,
+                    updated_at: now,
+                  })
+                  .eq("id", dItem.id);
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    return updated as InventoryIngredient;
+  }
+
   const store = readLocalStore();
   const idx = store.ingredients.findIndex((i) => i.id === id);
   if (idx === -1) return null;
 
-  const parsedCost =
-    patch.cost_per_unit !== undefined
-      ? patch.cost_per_unit === null || isNaN(Number(patch.cost_per_unit))
-        ? null
-        : Number(patch.cost_per_unit)
-      : store.ingredients[idx].cost_per_unit;
+  const finalCost =
+    parsedCost !== undefined ? parsedCost : store.ingredients[idx].cost_per_unit;
 
   const updatedIngredient: InventoryIngredient = {
     ...store.ingredients[idx],
-    ...patch,
-    cost_per_unit: parsedCost,
-    updated_at: new Date().toISOString(),
+    ...dbPatch,
+    cost_per_unit: finalCost,
+    updated_at: now,
   };
 
   store.ingredients[idx] = updatedIngredient;
 
-  // 1. Synchronize Unit across all day items
-  if (patch.unit !== undefined && patch.unit !== null) {
-    const cleanUnit = patch.unit.trim();
+  if (dbPatch.unit) {
     for (const item of store.dayItems) {
-      if (item.ingredient_id === id) {
-        item.unit = cleanUnit;
-      }
+      if (item.ingredient_id === id) item.unit = dbPatch.unit;
     }
-    // Also update purchases for this ingredient
     for (const p of store.purchases) {
-      if (p.ingredient_id === id) {
-        p.unit = cleanUnit;
-      }
+      if (p.ingredient_id === id) p.unit = dbPatch.unit;
     }
   }
-
-  // 2. Synchronize Name across all day items
-  if (patch.name !== undefined && patch.name !== null) {
-    const cleanName = patch.name.trim();
+  if (dbPatch.name) {
     for (const item of store.dayItems) {
-      if (item.ingredient_id === id) {
-        item.ingredient_name = cleanName;
-      }
+      if (item.ingredient_id === id) item.ingredient_name = dbPatch.name;
     }
   }
-
-  // 3. Synchronize Category across all day items
-  if (patch.category_id) {
+  if (dbPatch.category_id) {
     const targetCategory = store.categories.find(
-      (c) => c.id === patch.category_id,
+      (c) => c.id === dbPatch.category_id,
     );
     if (targetCategory) {
       for (const item of store.dayItems) {
         if (item.ingredient_id === id) {
-          item.category_id = patch.category_id;
+          item.category_id = dbPatch.category_id;
           item.category_name = targetCategory.name;
         }
       }
     }
   }
 
-  // 4. Synchronize Base Cost across day items without conflicting actual purchase batches or finalized days
-  if (patch.cost_per_unit !== undefined) {
+  if (parsedCost !== undefined) {
     const finalizedDayIds = new Set(
       store.days.filter((d) => d.status === "FINALIZED").map((d) => d.id),
     );
@@ -408,74 +605,30 @@ export async function updateInventoryIngredient(
         item.ingredient_id === id &&
         !finalizedDayIds.has(item.inventory_day_id)
       ) {
-        const hasPurchasesToday = item.purchase_entries && item.purchase_entries.length > 0;
+        const hasPurchasesToday =
+          item.purchase_entries && item.purchase_entries.length > 0;
         if (!hasPurchasesToday) {
-          item.unit_cost = parsedCost;
-          if (parsedCost !== null && parsedCost !== undefined) {
-            item.opening_stock_value = Number((item.opening_qty * parsedCost).toFixed(2));
-            if (item.available_batches) {
-              item.available_batches = item.available_batches.map((b) =>
-                b.batch_type === "OPENING"
-                  ? {
-                      ...b,
-                      unit_cost: parsedCost,
-                      remaining_value: Number((b.remaining_qty * parsedCost).toFixed(2)),
-                    }
-                  : b,
-              );
-            }
-            if (item.closing_batches) {
-              item.closing_batches = item.closing_batches.map((b) =>
-                b.batch_type === "OPENING"
-                  ? {
-                      ...b,
-                      unit_cost: parsedCost,
-                      remaining_value: Number((b.remaining_qty * parsedCost).toFixed(2)),
-                    }
-                  : b,
-              );
-            }
-          }
-          if (
-            item.closing_actual_qty !== null &&
-            parsedCost !== null &&
-            parsedCost !== undefined
-          ) {
-            item.closing_stock_value = Number(
-              (item.closing_actual_qty * parsedCost).toFixed(2),
-            );
-          }
-          if (
-            item.calculated_used_qty !== null &&
-            parsedCost !== null &&
-            parsedCost !== undefined
-          ) {
-            item.used_cost = Number(
-              (item.calculated_used_qty * parsedCost).toFixed(2),
-            );
-          }
+          const dayObj = store.days.find((d) => d.id === item.inventory_day_id);
+          const fifoRes = computeItemFifoValuation(
+            item,
+            undefined,
+            finalCost,
+            [],
+            dayObj?.date || getKolkataDateString(),
+          );
+          item.unit_cost = fifoRes.unitCost;
+          item.opening_stock_value = fifoRes.openingStockValue;
+          item.available_batches = fifoRes.availableBatches;
+          item.closing_batches = fifoRes.closingBatches;
+          item.closing_stock_value = fifoRes.closingStockValue;
+          item.used_cost = fifoRes.usedCost;
+          item.wastage_cost = fifoRes.wastageCost;
         }
       }
     }
   }
 
   writeLocalStore(store);
-
-  // Sync to Supabase if configured and available
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin
-        .from("inventory_ingredients")
-        .update({
-          ...patch,
-          cost_per_unit: parsedCost,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id);
-    } catch {}
-  }
-
   return store.ingredients[idx];
 }
 
@@ -580,10 +733,21 @@ export function computeItemFifoValuation(
         remaining_value: Number((b.remaining_qty * b.unit_cost).toFixed(2)),
       }));
     } else if (item.opening_qty > 0) {
+      const prevWeightedAvg =
+        totalPrevQty > 0
+          ? Number(
+              (
+                prevClosingBatches.reduce(
+                  (acc, b) => acc + (b.remaining_qty || 0) * (b.unit_cost || 0),
+                  0,
+                ) / totalPrevQty
+              ).toFixed(2),
+            )
+          : null;
       const unitCost =
-        item.opening_qty > 0 && item.opening_stock_value != null && item.opening_stock_value > 0
-          ? Number((item.opening_stock_value / item.opening_qty).toFixed(2))
-          : (fallbackCost ?? (prevClosingBatches[0]?.unit_cost || 0));
+        fallbackCost !== null && fallbackCost !== undefined
+          ? Number(fallbackCost)
+          : (prevWeightedAvg ?? prevClosingBatches[0]?.unit_cost ?? 0);
       openingBatches = [
         {
           id: `batch_open_${item.ingredient_id}_${targetDate}`,
@@ -602,9 +766,7 @@ export function computeItemFifoValuation(
     }
   } else if (item.opening_qty > 0) {
     const unitCost =
-      item.opening_qty > 0 && item.opening_stock_value != null && item.opening_stock_value > 0
-        ? Number((item.opening_stock_value / item.opening_qty).toFixed(2))
-        : (fallbackCost ?? 0);
+      fallbackCost !== null && fallbackCost !== undefined ? Number(fallbackCost) : 0;
     openingBatches = [
       {
         id: `batch_open_${item.ingredient_id}_${targetDate}`,
@@ -661,6 +823,11 @@ export function computeItemFifoValuation(
       ? purchaseBatches[purchaseBatches.length - 1].unit_cost
       : null;
 
+  const hasPricing =
+    (prevClosingBatches && prevClosingBatches.some((b) => (b.unit_cost || 0) > 0)) ||
+    (fallbackCost !== null && fallbackCost !== undefined) ||
+    purchaseBatches.length > 0;
+
   // 3. FIFO Allocation
   if (
     item.closing_actual_qty !== null &&
@@ -679,24 +846,25 @@ export function computeItemFifoValuation(
       calculatedUsed,
     );
 
-    const effectiveUnitCost: number | null =
-      fifo.closingStockQty > 0
-        ? Number((fifo.closingStockValue / fifo.closingStockQty).toFixed(2))
-        : (latestPurchasePrice ?? fallbackCost ?? null);
+    const effectiveUnitCost: number | null = !hasPricing
+      ? null
+      : fifo.closingStockQty > 0
+      ? Number((fifo.closingStockValue / fifo.closingStockQty).toFixed(2))
+      : (latestPurchasePrice ?? fallbackCost ?? null);
 
     return {
       availableBatches,
       closingBatches: fifo.remainingBatches,
-      usedCost: fifo.usedCost,
-      closingStockValue: fifo.closingStockValue,
-      wastageCost: item.wastage_qty > 0 ? fifo.wastageCost : null,
+      usedCost: hasPricing ? fifo.usedCost : null,
+      closingStockValue: hasPricing ? fifo.closingStockValue : null,
+      wastageCost: hasPricing && item.wastage_qty > 0 ? fifo.wastageCost : null,
       openingStockValue,
       totalPurchaseCost,
       unitCost: effectiveUnitCost,
       latestPurchasePrice,
-      usedBreakdown: fifo.usedBreakdown,
-      closingBreakdown: fifo.closingBreakdown,
-      wastageBreakdown: fifo.wastageBreakdown,
+      usedBreakdown: hasPricing ? fifo.usedBreakdown : undefined,
+      closingBreakdown: hasPricing ? fifo.closingBreakdown : undefined,
+      wastageBreakdown: hasPricing ? fifo.wastageBreakdown : undefined,
     };
   } else {
     let wastageCost: number | null = null;
@@ -728,6 +896,103 @@ export function computeItemFifoValuation(
   }
 }
 
+async function getPreviousFinalizedDayContextSupabase(
+  admin: any,
+  beforeDate: string,
+): Promise<{
+  prevDay: InventoryDay | undefined;
+  prevClosingMap: Record<string, number>;
+  prevCostMap: Record<string, number | null>;
+  prevClosingBatchesMap: Record<string, StockBatch[]>;
+}> {
+  const prevClosingMap: Record<string, number> = {};
+  const prevCostMap: Record<string, number | null> = {};
+  const prevClosingBatchesMap: Record<string, StockBatch[]> = {};
+
+  const { data: prevDays } = await admin
+    .from("inventory_days")
+    .select("*")
+    .lt("date", beforeDate)
+    .eq("status", "FINALIZED")
+    .order("date", { ascending: false })
+    .limit(1);
+
+  const prevDay = prevDays && prevDays.length > 0 ? (prevDays[0] as InventoryDay) : undefined;
+
+  if (prevDay) {
+    const { data: prevItems } = await admin
+      .from("inventory_day_items")
+      .select("*")
+      .eq("inventory_day_id", prevDay.id);
+
+    if (prevItems && Array.isArray(prevItems)) {
+      for (const pi of prevItems) {
+        if (
+          pi.closing_actual_qty !== null &&
+          pi.closing_actual_qty !== undefined &&
+          !isNaN(Number(pi.closing_actual_qty))
+        ) {
+          prevClosingMap[pi.ingredient_id] = Number(pi.closing_actual_qty);
+        }
+        if (
+          pi.unit_cost !== null &&
+          pi.unit_cost !== undefined &&
+          !isNaN(Number(pi.unit_cost))
+        ) {
+          prevCostMap[pi.ingredient_id] = Number(pi.unit_cost);
+        }
+        if (
+          pi.closing_batches &&
+          Array.isArray(pi.closing_batches) &&
+          pi.closing_batches.length > 0
+        ) {
+          prevClosingBatchesMap[pi.ingredient_id] = pi.closing_batches;
+        }
+      }
+    }
+  }
+
+  return { prevDay, prevClosingMap, prevCostMap, prevClosingBatchesMap };
+}
+
+function buildDayItemDbRow(item: InventoryDayItem) {
+  return {
+    id: item.id,
+    inventory_day_id: item.inventory_day_id,
+    ingredient_id: item.ingredient_id,
+    ingredient_number: item.ingredient_number,
+    ingredient_name: item.ingredient_name,
+    category_id: item.category_id,
+    category_name: item.category_name,
+    unit: item.unit,
+    opening_qty: item.opening_qty ?? 0,
+    purchased_qty: item.purchased_qty ?? 0,
+    wastage_qty: item.wastage_qty ?? 0,
+    closing_actual_qty: item.closing_actual_qty ?? null,
+    calculated_used_qty: item.calculated_used_qty ?? null,
+    unit_cost: item.unit_cost ?? null,
+    opening_stock_value: item.opening_stock_value ?? 0,
+    total_purchase_cost: item.total_purchase_cost ?? 0,
+    closing_stock_value: item.closing_stock_value ?? null,
+    used_cost: item.used_cost ?? null,
+    wastage_cost: item.wastage_cost ?? null,
+    used_breakdown: item.used_breakdown ?? null,
+    closing_breakdown: item.closing_breakdown ?? null,
+    wastage_breakdown: item.wastage_breakdown ?? null,
+    latest_purchase_price: item.latest_purchase_price ?? null,
+    avg_purchase_price: item.avg_purchase_price ?? null,
+    purchase_entries: item.purchase_entries ?? [],
+    available_batches: item.available_batches ?? [],
+    closing_batches: item.closing_batches ?? [],
+    is_counted: Boolean(item.is_counted),
+    counted_by: item.counted_by ?? null,
+    counted_at: item.counted_at ?? null,
+    notes: item.notes ?? null,
+    created_at: item.created_at || new Date().toISOString(),
+    updated_at: item.updated_at || new Date().toISOString(),
+  };
+}
+
 // 3. Daily Register Lifecycle & Carry-Forward
 export async function getOrCreateDayRegister(
   dateStr?: string,
@@ -742,6 +1007,249 @@ export async function getOrCreateDayRegister(
   const ingredients = await getInventoryIngredients();
   const ingMap = new Map(ingredients.map((ing) => [ing.id, ing]));
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const now = new Date().toISOString();
+    const { prevDay, prevClosingMap, prevCostMap, prevClosingBatchesMap } =
+      await getPreviousFinalizedDayContextSupabase(admin, targetDate);
+
+    const { data: existingDay } = await admin
+      .from("inventory_days")
+      .select("*")
+      .eq("date", targetDate)
+      .maybeSingle();
+
+    let day: InventoryDay;
+    const dayId = existingDay ? existingDay.id : `day_${targetDate.replace(/-/g, "")}`;
+    let items: InventoryDayItem[] = [];
+
+    if (existingDay) {
+      day = existingDay as InventoryDay;
+      const { data: existingItems } = await admin
+        .from("inventory_day_items")
+        .select("*")
+        .eq("inventory_day_id", day.id);
+      items = ((existingItems || []) as InventoryDayItem[]).map((it) => ({
+        ...it,
+        opening_qty: Number(it.opening_qty) || 0,
+        purchased_qty: Number(it.purchased_qty) || 0,
+        wastage_qty: Number(it.wastage_qty) || 0,
+        closing_actual_qty:
+          it.closing_actual_qty !== null && it.closing_actual_qty !== undefined
+            ? Number(it.closing_actual_qty)
+            : null,
+        calculated_used_qty:
+          it.calculated_used_qty !== null && it.calculated_used_qty !== undefined
+            ? Number(it.calculated_used_qty)
+            : null,
+        unit_cost:
+          it.unit_cost !== null && it.unit_cost !== undefined
+            ? Number(it.unit_cost)
+            : null,
+      }));
+
+      const existingIngIds = new Set(items.map((i) => i.ingredient_id));
+      const missing = ingredients.filter((ing) => !existingIngIds.has(ing.id));
+      if (missing.length > 0) {
+        const missingItems: InventoryDayItem[] = missing.map((ing) => ({
+          id: `item_${day.id}_${ing.id}`,
+          inventory_day_id: day.id,
+          ingredient_id: ing.id,
+          ingredient_number: ing.item_number,
+          ingredient_name: ing.name,
+          category_id: ing.category_id,
+          category_name: catMap.get(ing.category_id) || "Other",
+          unit: ing.unit,
+          opening_qty:
+            prevClosingMap[ing.id] !== undefined ? prevClosingMap[ing.id] : 0,
+          purchased_qty: 0,
+          wastage_qty: 0,
+          closing_actual_qty: null,
+          calculated_used_qty: null,
+          is_counted: false,
+          created_at: now,
+          updated_at: now,
+        }));
+        items.push(...missingItems);
+        day.total_active_ingredients = ingredients.length;
+      }
+
+      if (day.status !== "FINALIZED" && prevDay) {
+        for (const item of items) {
+          if (prevClosingMap[item.ingredient_id] !== undefined) {
+            item.opening_qty = prevClosingMap[item.ingredient_id];
+          }
+        }
+      }
+    } else {
+      day = {
+        id: dayId,
+        date: targetDate,
+        status: "DRAFT",
+        checked_by: staffName,
+        total_active_ingredients: ingredients.length,
+        counted_ingredients: 0,
+        created_at: now,
+        updated_at: now,
+      };
+      items = ingredients.map((ing) => ({
+        id: `item_${dayId}_${ing.id}`,
+        inventory_day_id: dayId,
+        ingredient_id: ing.id,
+        ingredient_number: ing.item_number,
+        ingredient_name: ing.name,
+        category_id: ing.category_id,
+        category_name: catMap.get(ing.category_id) || "Other",
+        unit: ing.unit,
+        opening_qty:
+          prevClosingMap[ing.id] !== undefined ? prevClosingMap[ing.id] : 0,
+        purchased_qty: 0,
+        wastage_qty: 0,
+        closing_actual_qty: null,
+        calculated_used_qty: null,
+        is_counted: false,
+        created_at: now,
+        updated_at: now,
+      }));
+    }
+
+    const { data: purchasesRaw } = await admin
+      .from("inventory_purchases")
+      .select("*")
+      .eq("date", targetDate);
+    const targetPurchases = ((purchasesRaw || []) as InventoryPurchaseRecord[]).map((p) => ({
+      ...p,
+      quantity: Number(p.quantity) || 0,
+      price_per_unit: Number(p.price_per_unit) || 0,
+      total_cost: Number(p.total_cost) || 0,
+    }));
+
+    let dayTotalClosing = 0;
+    let dayTotalUsed = 0;
+    let dayTotalWastage = 0;
+    let dayTotalPurchase = 0;
+
+    for (const item of items) {
+      const itemPurchasesToday = targetPurchases.filter(
+        (p) => p.ingredient_id === item.ingredient_id,
+      );
+      const ing = ingMap.get(item.ingredient_id);
+      if (ing) {
+        item.unit = ing.unit;
+        item.ingredient_name = ing.name;
+        item.ingredient_number = ing.item_number;
+        item.category_id = ing.category_id;
+        item.category_name = catMap.get(ing.category_id) || item.category_name;
+      }
+
+      if (itemPurchasesToday.length > 0) {
+        item.purchased_qty = Number(
+          itemPurchasesToday
+            .reduce((sum, p) => sum + (p.quantity || 0), 0)
+            .toFixed(3),
+        );
+      }
+      item.purchase_entries = itemPurchasesToday;
+      item.calculated_used_qty = calculateUsedQty(
+        item.opening_qty,
+        item.purchased_qty,
+        item.wastage_qty,
+        item.closing_actual_qty,
+      );
+
+      const prevBatches = prevClosingBatchesMap[item.ingredient_id];
+      const baseCost = ing?.cost_per_unit != null ? Number(ing.cost_per_unit) : null;
+      const prevWeightedAvg =
+        prevBatches && prevBatches.length > 0
+          ? (() => {
+              const q = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0), 0);
+              const v = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0) * (b.unit_cost || 0), 0);
+              return q > 0 ? Number((v / q).toFixed(2)) : prevBatches[0].unit_cost;
+            })()
+          : null;
+      const prevCost =
+        prevWeightedAvg ?? prevCostMap[item.ingredient_id] ?? baseCost ?? null;
+
+      const fifoRes = computeItemFifoValuation(
+        item,
+        prevBatches,
+        prevCost,
+        itemPurchasesToday,
+        targetDate,
+      );
+
+      item.available_batches = fifoRes.availableBatches;
+      item.closing_batches = fifoRes.closingBatches;
+      item.opening_stock_value = fifoRes.openingStockValue;
+      item.total_purchase_cost = fifoRes.totalPurchaseCost;
+      item.latest_purchase_price =
+        fifoRes.latestPurchasePrice ??
+        (itemPurchasesToday.length > 0
+          ? itemPurchasesToday[itemPurchasesToday.length - 1].price_per_unit
+          : null);
+      item.unit_cost = fifoRes.unitCost;
+      item.closing_stock_value = fifoRes.closingStockValue;
+      item.used_cost = fifoRes.usedCost;
+      item.wastage_cost = fifoRes.wastageCost;
+      item.used_breakdown = fifoRes.usedBreakdown;
+      item.closing_breakdown = fifoRes.closingBreakdown;
+      item.wastage_breakdown = fifoRes.wastageBreakdown;
+      item.updated_at = now;
+
+      if (item.closing_stock_value !== null && item.closing_stock_value !== undefined) {
+        dayTotalClosing += item.closing_stock_value;
+      }
+      if (item.used_cost !== null && item.used_cost !== undefined) {
+        dayTotalUsed += item.used_cost;
+      }
+      if (item.wastage_cost !== null && item.wastage_cost !== undefined) {
+        dayTotalWastage += item.wastage_cost;
+      }
+      if (item.total_purchase_cost) {
+        dayTotalPurchase += item.total_purchase_cost;
+      }
+    }
+
+    day.counted_ingredients = items.filter((i) => i.is_counted).length;
+    day.total_active_ingredients = items.length;
+    day.total_closing_stock_value = Number(dayTotalClosing.toFixed(2));
+    day.total_used_value = Number(dayTotalUsed.toFixed(2));
+    day.total_wastage_value = Number(dayTotalWastage.toFixed(2));
+    day.total_purchase_value = Number(dayTotalPurchase.toFixed(2));
+    day.updated_at = now;
+
+    await admin.from("inventory_days").upsert({
+      id: day.id,
+      date: day.date,
+      status: day.status,
+      checked_by: day.checked_by,
+      finalized_by: day.finalized_by ?? null,
+      finalized_at: day.finalized_at ?? null,
+      total_active_ingredients: day.total_active_ingredients,
+      counted_ingredients: day.counted_ingredients,
+      total_closing_stock_value: day.total_closing_stock_value,
+      total_used_value: day.total_used_value,
+      total_wastage_value: day.total_wastage_value,
+      total_purchase_value: day.total_purchase_value,
+      notes: day.notes ?? null,
+      created_at: day.created_at || now,
+      updated_at: now,
+    });
+
+    if (items.length > 0) {
+      const dbRows = items.map(buildDayItemDbRow);
+      await admin
+        .from("inventory_day_items")
+        .upsert(dbRows, { onConflict: "id" });
+    }
+
+    return {
+      day,
+      items: items.sort((a, b) => a.ingredient_number - b.ingredient_number),
+      categories,
+    };
+  }
 
   const store = readLocalStore();
   if (!store.purchases) store.purchases = [];
@@ -992,6 +1500,248 @@ export async function updateDayItemsBatch(
   day: InventoryDay;
   items: InventoryDayItem[];
 }> {
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const now = new Date().toISOString();
+
+    const { data: dayRow, error: dayErr } = await admin
+      .from("inventory_days")
+      .select("*")
+      .eq("id", dayId)
+      .maybeSingle();
+
+    if (dayErr || !dayRow) {
+      throw new Error(`Inventory day '${dayId}' not found.`);
+    }
+    const day = dayRow as InventoryDay;
+    if (day.status === "FINALIZED") {
+      throw new Error(
+        "This inventory day is FINALIZED and locked. Reopening is restricted to admin.",
+      );
+    }
+
+    const { prevClosingBatchesMap, prevCostMap } =
+      await getPreviousFinalizedDayContextSupabase(admin, day.date);
+
+    const { data: rawItems } = await admin
+      .from("inventory_day_items")
+      .select("*")
+      .eq("inventory_day_id", dayId);
+
+    const allDayItems: InventoryDayItem[] = ((rawItems || []) as InventoryDayItem[]).map((it) => ({
+      ...it,
+      opening_qty: Number(it.opening_qty) || 0,
+      purchased_qty: Number(it.purchased_qty) || 0,
+      wastage_qty: Number(it.wastage_qty) || 0,
+      closing_actual_qty:
+        it.closing_actual_qty !== null && it.closing_actual_qty !== undefined
+          ? Number(it.closing_actual_qty)
+          : null,
+      calculated_used_qty:
+        it.calculated_used_qty !== null && it.calculated_used_qty !== undefined
+          ? Number(it.calculated_used_qty)
+          : null,
+      unit_cost:
+        it.unit_cost !== null && it.unit_cost !== undefined
+          ? Number(it.unit_cost)
+          : null,
+    }));
+
+    const ingredients = await getInventoryIngredients();
+    const ingMap = new Map(ingredients.map((i) => [i.id, i]));
+
+    const { data: dayPurchasesRaw } = await admin
+      .from("inventory_purchases")
+      .select("*")
+      .eq("date", day.date);
+    const allDayPurchases = ((dayPurchasesRaw || []) as InventoryPurchaseRecord[]).map((p) => ({
+      ...p,
+      quantity: Number(p.quantity) || 0,
+      price_per_unit: Number(p.price_per_unit) || 0,
+      total_cost: Number(p.total_cost) || 0,
+    }));
+
+    const updatedItems: InventoryDayItem[] = [];
+
+    for (const up of updates) {
+      const itemIndex = allDayItems.findIndex(
+        (di) => di.id === up.id || di.ingredient_id === up.id,
+      );
+      if (itemIndex === -1) continue;
+
+      const current = allDayItems[itemIndex];
+      const opening =
+        up.opening_qty !== undefined
+          ? Math.max(0, Number(up.opening_qty) || 0)
+          : current.opening_qty;
+      const purchased =
+        up.purchased_qty !== undefined
+          ? Math.max(0, Number(up.purchased_qty) || 0)
+          : current.purchased_qty;
+      const wastage =
+        up.wastage_qty !== undefined
+          ? Math.max(0, Number(up.wastage_qty) || 0)
+          : current.wastage_qty;
+
+      let closing = current.closing_actual_qty;
+      let isCounted = current.is_counted;
+
+      if (up.closing_actual_qty !== undefined) {
+        if (up.closing_actual_qty === null) {
+          closing = null;
+          isCounted = false;
+        } else {
+          closing = Math.max(0, Number(up.closing_actual_qty) || 0);
+          isCounted = true;
+        }
+      }
+
+      if (up.is_counted !== undefined) {
+        isCounted = up.is_counted;
+      }
+
+      const calculatedUsed = calculateUsedQty(
+        opening,
+        purchased,
+        wastage,
+        closing,
+      );
+      const ing = ingMap.get(current.ingredient_id);
+      const prevBatches = prevClosingBatchesMap[current.ingredient_id];
+      const baseCost = ing?.cost_per_unit != null ? Number(ing.cost_per_unit) : null;
+      const prevWeightedAvg =
+        prevBatches && prevBatches.length > 0
+          ? (() => {
+              const q = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0), 0);
+              const v = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0) * (b.unit_cost || 0), 0);
+              return q > 0 ? Number((v / q).toFixed(2)) : prevBatches[0].unit_cost;
+            })()
+          : null;
+      const fallbackCost =
+        up.unit_cost !== undefined
+          ? up.unit_cost
+          : (prevWeightedAvg ?? prevCostMap[current.ingredient_id] ?? baseCost ?? current.unit_cost ?? null);
+
+      const dayPurchases = allDayPurchases.filter(
+        (p) => p.ingredient_id === current.ingredient_id,
+      );
+
+      const tempItem: InventoryDayItem = {
+        ...current,
+        opening_qty: opening,
+        purchased_qty: purchased,
+        wastage_qty: wastage,
+        closing_actual_qty: closing,
+        calculated_used_qty: calculatedUsed,
+      };
+
+      const fifoRes = computeItemFifoValuation(
+        tempItem,
+        prevBatches,
+        fallbackCost,
+        dayPurchases,
+        day.date,
+      );
+
+      const updated: InventoryDayItem = {
+        ...current,
+        opening_qty: opening,
+        purchased_qty: purchased,
+        wastage_qty: wastage,
+        closing_actual_qty: closing,
+        calculated_used_qty: calculatedUsed,
+        unit_cost: fifoRes.unitCost,
+        closing_stock_value: fifoRes.closingStockValue,
+        used_cost: fifoRes.usedCost,
+        wastage_cost: fifoRes.wastageCost,
+        used_breakdown: fifoRes.usedBreakdown,
+        closing_breakdown: fifoRes.closingBreakdown,
+        wastage_breakdown: fifoRes.wastageBreakdown,
+        opening_stock_value: fifoRes.openingStockValue,
+        total_purchase_cost: fifoRes.totalPurchaseCost,
+        latest_purchase_price:
+          fifoRes.latestPurchasePrice ?? current.latest_purchase_price,
+        available_batches: fifoRes.availableBatches,
+        closing_batches: fifoRes.closingBatches,
+        purchase_entries: dayPurchases,
+        is_counted: isCounted,
+        counted_by: isCounted ? staffName : current.counted_by,
+        counted_at: isCounted ? current.counted_at || now : null,
+        notes: up.notes !== undefined ? up.notes : current.notes,
+        updated_at: now,
+      };
+
+      allDayItems[itemIndex] = updated;
+      updatedItems.push(updated);
+    }
+
+    const countedCount = allDayItems.filter((di) => di.is_counted).length;
+    const newStatus: InventoryDayStatus =
+      countedCount === 0
+        ? "DRAFT"
+        : countedCount === allDayItems.length
+          ? "READY_FOR_REVIEW"
+          : "COUNTING";
+
+    let totalClosing = 0;
+    let totalUsed = 0;
+    let totalWastage = 0;
+    let totalPurchase = 0;
+    for (const it of allDayItems) {
+      if (it.closing_stock_value) totalClosing += it.closing_stock_value;
+      if (it.used_cost) totalUsed += it.used_cost;
+      if (it.wastage_cost) totalWastage += it.wastage_cost;
+      if (it.total_purchase_cost) totalPurchase += it.total_purchase_cost;
+    }
+
+    const updatedDay: InventoryDay = {
+      ...day,
+      counted_ingredients: countedCount,
+      status: newStatus,
+      checked_by: staffName,
+      total_closing_stock_value: Number(totalClosing.toFixed(2)),
+      total_used_value: Number(totalUsed.toFixed(2)),
+      total_wastage_value: Number(totalWastage.toFixed(2)),
+      total_purchase_value: Number(totalPurchase.toFixed(2)),
+      updated_at: now,
+    };
+
+    if (updatedItems.length > 0) {
+      const { error: upItemErr } = await admin
+        .from("inventory_day_items")
+        .upsert(updatedItems.map(buildDayItemDbRow), { onConflict: "id" });
+      if (upItemErr) {
+        throw new Error(`Failed saving items: ${upItemErr.message}`);
+      }
+    }
+
+    const { error: upDayErr } = await admin
+      .from("inventory_days")
+      .update({
+        counted_ingredients: updatedDay.counted_ingredients,
+        status: updatedDay.status,
+        checked_by: staffName,
+        total_closing_stock_value: updatedDay.total_closing_stock_value,
+        total_used_value: updatedDay.total_used_value,
+        total_wastage_value: updatedDay.total_wastage_value,
+        total_purchase_value: updatedDay.total_purchase_value,
+        updated_at: now,
+      })
+      .eq("id", dayId);
+
+    if (upDayErr) {
+      throw new Error(`Failed saving day summary: ${upDayErr.message}`);
+    }
+
+    return {
+      success: true,
+      day: updatedDay,
+      items: allDayItems.sort(
+        (a, b) => a.ingredient_number - b.ingredient_number,
+      ),
+    };
+  }
+
   const store = readLocalStore();
   let dayIndex = store.days.findIndex((d) => d.id === dayId);
   if (dayIndex === -1) {
@@ -1241,11 +1991,144 @@ export async function finalizeDayRegister(
   managerName: string = "Manager",
   notes?: string,
 ): Promise<InventoryDay> {
+  const finalizedAt = new Date().toISOString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: dayRow, error: dayErr } = await admin
+      .from("inventory_days")
+      .select("*")
+      .eq("id", dayId)
+      .maybeSingle();
+
+    if (dayErr || !dayRow) throw new Error(`Inventory day '${dayId}' not found.`);
+
+    const { data: dayItemsRaw } = await admin
+      .from("inventory_day_items")
+      .select("*")
+      .eq("inventory_day_id", dayId);
+    const dayItems = (dayItemsRaw || []) as InventoryDayItem[];
+
+    let totalClosing = 0;
+    let totalUsed = 0;
+    let totalWastage = 0;
+    let totalPurchase = 0;
+    for (const item of dayItems) {
+      if (item.closing_stock_value) totalClosing += Number(item.closing_stock_value);
+      if (item.used_cost) totalUsed += Number(item.used_cost);
+      if (item.wastage_cost) totalWastage += Number(item.wastage_cost);
+      if (item.total_purchase_cost) totalPurchase += Number(item.total_purchase_cost);
+    }
+
+    const dayUpdates: Record<string, any> = {
+      status: "FINALIZED",
+      finalized_by: managerName,
+      finalized_at: finalizedAt,
+      total_closing_stock_value: Number(totalClosing.toFixed(2)),
+      total_used_value: Number(totalUsed.toFixed(2)),
+      total_wastage_value: Number(totalWastage.toFixed(2)),
+      total_purchase_value: Number(totalPurchase.toFixed(2)),
+      updated_at: finalizedAt,
+    };
+    if (notes) dayUpdates.notes = notes;
+
+    const { data: updatedDay, error: upErr } = await admin
+      .from("inventory_days")
+      .update(dayUpdates)
+      .eq("id", dayId)
+      .select()
+      .single();
+
+    if (upErr || !updatedDay) {
+      throw new Error(`Failed to finalize day: ${upErr?.message || "Unknown error"}`);
+    }
+
+    // Carry forward to immediate next unfinalized day if one already exists
+    try {
+      const { data: nextDays } = await admin
+        .from("inventory_days")
+        .select("*")
+        .gt("date", updatedDay.date)
+        .neq("status", "FINALIZED")
+        .order("date", { ascending: true })
+        .limit(1);
+
+      if (nextDays && nextDays.length > 0) {
+        const nextDay = nextDays[0] as InventoryDay;
+        const { data: nextItemsRaw } = await admin
+          .from("inventory_day_items")
+          .select("*")
+          .eq("inventory_day_id", nextDay.id);
+        const nextDayItems = (nextItemsRaw || []) as InventoryDayItem[];
+
+        const { data: nextPurchasesRaw } = await admin
+          .from("inventory_purchases")
+          .select("*")
+          .eq("date", nextDay.date);
+        const nextPurchases = (nextPurchasesRaw || []) as InventoryPurchaseRecord[];
+
+        const updatedNextItems: InventoryDayItem[] = [];
+        for (const prevItem of dayItems) {
+          const nextItem = nextDayItems.find(
+            (ni) => ni.ingredient_id === prevItem.ingredient_id,
+          );
+          if (nextItem) {
+            nextItem.opening_qty =
+              prevItem.closing_actual_qty !== null &&
+              prevItem.closing_actual_qty !== undefined
+                ? Number(prevItem.closing_actual_qty)
+                : 0;
+            nextItem.calculated_used_qty = calculateUsedQty(
+              nextItem.opening_qty,
+              Number(nextItem.purchased_qty) || 0,
+              Number(nextItem.wastage_qty) || 0,
+              nextItem.closing_actual_qty !== null &&
+              nextItem.closing_actual_qty !== undefined
+                ? Number(nextItem.closing_actual_qty)
+                : null,
+            );
+            const itemPurchases = nextPurchases.filter(
+              (p) => p.ingredient_id === nextItem.ingredient_id,
+            );
+            const fifoRes = computeItemFifoValuation(
+              nextItem,
+              prevItem.closing_batches,
+              prevItem.unit_cost,
+              itemPurchases,
+              nextDay.date,
+            );
+            nextItem.available_batches = fifoRes.availableBatches;
+            nextItem.closing_batches = fifoRes.closingBatches;
+            nextItem.unit_cost = fifoRes.unitCost;
+            nextItem.opening_stock_value = fifoRes.openingStockValue;
+            nextItem.total_purchase_cost = fifoRes.totalPurchaseCost;
+            nextItem.latest_purchase_price =
+              fifoRes.latestPurchasePrice ?? nextItem.latest_purchase_price;
+            nextItem.closing_stock_value = fifoRes.closingStockValue;
+            nextItem.used_cost = fifoRes.usedCost;
+            nextItem.wastage_cost = fifoRes.wastageCost;
+            nextItem.used_breakdown = fifoRes.usedBreakdown;
+            nextItem.closing_breakdown = fifoRes.closingBreakdown;
+            nextItem.wastage_breakdown = fifoRes.wastageBreakdown;
+            nextItem.updated_at = finalizedAt;
+            updatedNextItems.push(nextItem);
+          }
+        }
+        if (updatedNextItems.length > 0) {
+          await admin
+            .from("inventory_day_items")
+            .upsert(updatedNextItems.map(buildDayItemDbRow), { onConflict: "id" });
+        }
+      }
+    } catch {}
+
+    return updatedDay as InventoryDay;
+  }
+
   const store = readLocalStore();
   const dayIndex = store.days.findIndex((d) => d.id === dayId);
   if (dayIndex === -1) throw new Error(`Inventory day '${dayId}' not found.`);
 
-  const finalizedAt = new Date().toISOString();
   const day = store.days[dayIndex];
   day.status = "FINALIZED";
   day.finalized_by = managerName;
@@ -1255,7 +2138,6 @@ export async function finalizeDayRegister(
 
   const dayItems = store.dayItems.filter((di) => di.inventory_day_id === dayId);
 
-  // Compute final day valuation
   let totalClosing = 0;
   let totalUsed = 0;
   let totalWastage = 0;
@@ -1271,9 +2153,8 @@ export async function finalizeDayRegister(
   day.total_wastage_value = Number(totalWastage.toFixed(2));
   day.total_purchase_value = Number(totalPurchase.toFixed(2));
 
-  // Carry forward to subsequent DRAFT days!
   const subsequentDraftDays = store.days
-    .filter((d) => d.date > day.date && d.status === "DRAFT")
+    .filter((d) => d.date > day.date && d.status !== "FINALIZED")
     .sort((a, b) => a.date.localeCompare(b.date));
 
   if (subsequentDraftDays.length > 0) {
@@ -1323,26 +2204,6 @@ export async function finalizeDayRegister(
   }
 
   writeLocalStore(store);
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin
-        .from("inventory_days")
-        .update({
-          status: "FINALIZED",
-          finalized_by: managerName,
-          finalized_at: finalizedAt,
-          total_closing_stock_value: day.total_closing_stock_value,
-          total_used_value: day.total_used_value,
-          total_wastage_value: day.total_wastage_value,
-          total_purchase_value: day.total_purchase_value,
-          updated_at: finalizedAt,
-        })
-        .eq("id", dayId);
-    } catch {}
-  }
-
   return day;
 }
 
@@ -1352,11 +2213,47 @@ export async function reopenDayRegister(
   adminName: string = "Admin",
   reason?: string,
 ): Promise<InventoryDay> {
+  const reopenedAt = new Date().toISOString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: dayRow, error: fetchErr } = await admin
+      .from("inventory_days")
+      .select("*")
+      .eq("id", dayId)
+      .maybeSingle();
+
+    if (fetchErr || !dayRow) {
+      throw new Error(`Inventory day '${dayId}' not found.`);
+    }
+
+    const patch: Record<string, any> = {
+      status: "DRAFT",
+      finalized_at: null,
+      finalized_by: null,
+      updated_at: reopenedAt,
+    };
+    if (reason) {
+      patch.notes = `[Reopened by ${adminName} at ${reopenedAt}]: ${reason}`;
+    }
+
+    const { data: updated, error: upErr } = await admin
+      .from("inventory_days")
+      .update(patch)
+      .eq("id", dayId)
+      .select()
+      .single();
+
+    if (upErr || !updated) {
+      throw new Error(`Failed to reopen day: ${upErr?.message || "Unknown error"}`);
+    }
+    return updated as InventoryDay;
+  }
+
   const store = readLocalStore();
   const dayIndex = store.days.findIndex((d) => d.id === dayId);
   if (dayIndex === -1) throw new Error(`Inventory day '${dayId}' not found.`);
 
-  const reopenedAt = new Date().toISOString();
   store.days[dayIndex].status = "DRAFT";
   store.days[dayIndex].finalized_at = null;
   store.days[dayIndex].finalized_by = null;
@@ -1367,41 +2264,228 @@ export async function reopenDayRegister(
   }
 
   writeLocalStore(store);
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin
-        .from("inventory_days")
-        .update({
-          status: "DRAFT",
-          finalized_at: null,
-          finalized_by: null,
-          updated_at: reopenedAt,
-        })
-        .eq("id", dayId);
-    } catch (e) {
-      console.warn("Supabase update for reopenDayRegister failed:", e);
-    }
-  }
-
   return store.days[dayIndex];
 }
 
-// 8. Purchases (Date-Wise Purchase Records & Weighted-Average Updating)
+async function recomputeSupabaseDayTotals(admin: any, dayId: string, now: string) {
+  const { data: allDayItems } = await admin
+    .from("inventory_day_items")
+    .select("closing_stock_value, used_cost, wastage_cost, total_purchase_cost")
+    .eq("inventory_day_id", dayId);
+
+  let totalClosing = 0;
+  let totalUsed = 0;
+  let totalWastage = 0;
+  let totalPurchase = 0;
+  for (const it of (allDayItems || []) as any[]) {
+    if (it.closing_stock_value) totalClosing += Number(it.closing_stock_value);
+    if (it.used_cost) totalUsed += Number(it.used_cost);
+    if (it.wastage_cost) totalWastage += Number(it.wastage_cost);
+    if (it.total_purchase_cost) totalPurchase += Number(it.total_purchase_cost);
+  }
+  await admin
+    .from("inventory_days")
+    .update({
+      total_closing_stock_value: Number(totalClosing.toFixed(2)),
+      total_used_value: Number(totalUsed.toFixed(2)),
+      total_wastage_value: Number(totalWastage.toFixed(2)),
+      total_purchase_value: Number(totalPurchase.toFixed(2)),
+      updated_at: now,
+    })
+    .eq("id", dayId);
+}
+
+async function reconcileSupabasePurchaseDayItem(
+  admin: any,
+  date: string,
+  ingredientId: string,
+  now: string,
+): Promise<InventoryDayItem | null> {
+  const { data: day } = await admin
+    .from("inventory_days")
+    .select("*")
+    .eq("date", date)
+    .maybeSingle();
+
+  if (!day) return null;
+
+  const { data: itemRaw } = await admin
+    .from("inventory_day_items")
+    .select("*")
+    .eq("inventory_day_id", day.id)
+    .eq("ingredient_id", ingredientId)
+    .maybeSingle();
+
+  if (!itemRaw) return null;
+
+  const item: InventoryDayItem = {
+    ...(itemRaw as InventoryDayItem),
+    opening_qty: Number(itemRaw.opening_qty) || 0,
+    purchased_qty: Number(itemRaw.purchased_qty) || 0,
+    wastage_qty: Number(itemRaw.wastage_qty) || 0,
+    closing_actual_qty:
+      itemRaw.closing_actual_qty !== null && itemRaw.closing_actual_qty !== undefined
+        ? Number(itemRaw.closing_actual_qty)
+        : null,
+    unit_cost:
+      itemRaw.unit_cost !== null && itemRaw.unit_cost !== undefined
+        ? Number(itemRaw.unit_cost)
+        : null,
+  };
+
+  const { data: purchasesRaw } = await admin
+    .from("inventory_purchases")
+    .select("*")
+    .eq("date", date)
+    .eq("ingredient_id", ingredientId);
+  const allItemPurchases = ((purchasesRaw || []) as InventoryPurchaseRecord[]).map((p) => ({
+    ...p,
+    quantity: Number(p.quantity) || 0,
+    price_per_unit: Number(p.price_per_unit) || 0,
+    total_cost: Number(p.total_cost) || 0,
+  }));
+
+  const totalPurchasedQty = allItemPurchases.reduce((acc, p) => acc + p.quantity, 0);
+  item.purchased_qty = Number(totalPurchasedQty.toFixed(3));
+  item.calculated_used_qty = calculateUsedQty(
+    item.opening_qty,
+    item.purchased_qty,
+    item.wastage_qty,
+    item.closing_actual_qty,
+  );
+
+  const { prevClosingBatchesMap, prevCostMap } =
+    await getPreviousFinalizedDayContextSupabase(admin, day.date);
+  const { data: ing } = await admin
+    .from("inventory_ingredients")
+    .select("*")
+    .eq("id", ingredientId)
+    .maybeSingle();
+
+  const prevBatches = prevClosingBatchesMap[ingredientId];
+  const baseCost = ing?.cost_per_unit != null ? Number(ing.cost_per_unit) : null;
+  const prevWeightedAvg =
+    prevBatches && prevBatches.length > 0
+      ? (() => {
+          const q = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0), 0);
+          const v = prevBatches.reduce((a, b) => a + (b.remaining_qty || 0) * (b.unit_cost || 0), 0);
+          return q > 0 ? Number((v / q).toFixed(2)) : prevBatches[0].unit_cost;
+        })()
+      : null;
+  const fallbackCost =
+    prevWeightedAvg ?? prevCostMap[ingredientId] ?? baseCost ?? item.unit_cost ?? null;
+
+  const fifoRes = computeItemFifoValuation(
+    item,
+    prevBatches,
+    fallbackCost,
+    allItemPurchases,
+    day.date,
+  );
+
+  item.available_batches = fifoRes.availableBatches;
+  item.closing_batches = fifoRes.closingBatches;
+  item.unit_cost = fifoRes.unitCost;
+  item.latest_purchase_price = fifoRes.latestPurchasePrice;
+  item.total_purchase_cost = fifoRes.totalPurchaseCost;
+  item.opening_stock_value = fifoRes.openingStockValue;
+  item.closing_stock_value = fifoRes.closingStockValue;
+  item.used_cost = fifoRes.usedCost;
+  item.wastage_cost = fifoRes.wastageCost;
+  item.used_breakdown = fifoRes.usedBreakdown;
+  item.closing_breakdown = fifoRes.closingBreakdown;
+  item.wastage_breakdown = fifoRes.wastageBreakdown;
+  item.purchase_entries = allItemPurchases;
+  item.updated_at = now;
+
+  await admin
+    .from("inventory_day_items")
+    .upsert(buildDayItemDbRow(item), { onConflict: "id" });
+
+  await recomputeSupabaseDayTotals(admin, day.id, now);
+  return item;
+}
+
+// 8. Purchases (Date-Wise Purchase Records & FIFO Batch Updating)
 export async function recordInventoryPurchase(
   purchase: Omit<InventoryPurchaseRecord, "id" | "created_at">,
 ): Promise<{
   purchase: InventoryPurchaseRecord;
   dayItem: InventoryDayItem | null;
 }> {
-  const store = readLocalStore();
-  if (!store.purchases) store.purchases = [];
-
+  const now = new Date().toISOString();
   const id = `pur_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const totalCost = Number(
     (purchase.quantity * purchase.price_per_unit).toFixed(2),
   );
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    let ingName = purchase.ingredient_name;
+    let ingUnit = purchase.unit;
+    if (!ingName) {
+      const { data: ing } = await admin
+        .from("inventory_ingredients")
+        .select("name, unit")
+        .eq("id", purchase.ingredient_id)
+        .maybeSingle();
+      if (ing) {
+        ingName = ing.name;
+        if (!ingUnit) ingUnit = ing.unit;
+      }
+    }
+
+    const newPurchase: InventoryPurchaseRecord = {
+      id,
+      ingredient_id: purchase.ingredient_id,
+      ingredient_name: ingName || purchase.ingredient_id,
+      date: purchase.date,
+      quantity: Number(purchase.quantity),
+      unit: ingUnit || "kg",
+      price_per_unit: Number(purchase.price_per_unit),
+      total_cost: totalCost,
+      supplier: purchase.supplier || null,
+      recorded_by: purchase.recorded_by || "Admin",
+      notes: purchase.notes || null,
+      created_at: now,
+    };
+
+    const { error: purErr } = await admin
+      .from("inventory_purchases")
+      .insert(newPurchase);
+    if (purErr) {
+      throw new Error(`Failed to record purchase: ${purErr.message}`);
+    }
+
+    // Log into inventory_movements (note: no ingredient_name column in SQL schema)
+    try {
+      await admin.from("inventory_movements").insert({
+        id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ingredient_id: purchase.ingredient_id,
+        date: purchase.date,
+        movement_type: "PURCHASE",
+        quantity: Number(purchase.quantity),
+        unit: newPurchase.unit,
+        supplier: purchase.supplier || null,
+        cost: totalCost,
+        recorded_by: purchase.recorded_by || "Admin",
+        notes: purchase.notes || null,
+        created_at: now,
+      });
+    } catch {}
+
+    const updatedDayItem = await reconcileSupabasePurchaseDayItem(
+      admin,
+      purchase.date,
+      purchase.ingredient_id,
+      now,
+    );
+
+    return { purchase: newPurchase, dayItem: updatedDayItem };
+  }
+
+  const store = readLocalStore();
+  if (!store.purchases) store.purchases = [];
 
   const newPurchase: InventoryPurchaseRecord = {
     id,
@@ -1415,12 +2499,11 @@ export async function recordInventoryPurchase(
     supplier: purchase.supplier || null,
     recorded_by: purchase.recorded_by || "Admin",
     notes: purchase.notes || null,
-    created_at: new Date().toISOString(),
+    created_at: now,
   };
 
   store.purchases.push(newPurchase);
 
-  // Also log into movements for backwards compatibility
   store.movements.unshift({
     id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     ingredient_id: purchase.ingredient_id,
@@ -1432,10 +2515,9 @@ export async function recordInventoryPurchase(
     supplier: purchase.supplier || null,
     cost: totalCost,
     recorded_by: purchase.recorded_by || "Admin",
-    created_at: new Date().toISOString(),
+    created_at: now,
   });
 
-  // Reconcile into target date's day item
   let updatedDayItem: InventoryDayItem | null = null;
   const day = store.days.find((d) => d.date === purchase.date);
   if (day) {
@@ -1498,10 +2580,9 @@ export async function recordInventoryPurchase(
       store.dayItems[itemIndex].closing_breakdown = fifoRes.closingBreakdown;
       store.dayItems[itemIndex].wastage_breakdown = fifoRes.wastageBreakdown;
       store.dayItems[itemIndex].purchase_entries = allItemPurchases;
-      store.dayItems[itemIndex].updated_at = new Date().toISOString();
+      store.dayItems[itemIndex].updated_at = now;
       updatedDayItem = store.dayItems[itemIndex];
 
-      // Recompute day stats
       const allDayItems = store.dayItems.filter(
         (di) => di.inventory_day_id === day.id,
       );
@@ -1519,25 +2600,48 @@ export async function recordInventoryPurchase(
       day.total_used_value = Number(totalUsed.toFixed(2));
       day.total_wastage_value = Number(totalWastage.toFixed(2));
       day.total_purchase_value = Number(totalPurchase.toFixed(2));
-      day.updated_at = new Date().toISOString();
+      day.updated_at = now;
     }
   }
 
   writeLocalStore(store);
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin.from("inventory_purchases").insert(newPurchase);
-    } catch {}
-  }
-
   return { purchase: newPurchase, dayItem: updatedDayItem };
 }
 
 export async function deleteInventoryPurchase(
   purchaseId: string,
 ): Promise<{ success: boolean; message?: string }> {
+  const now = new Date().toISOString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: existing, error: fetchErr } = await admin
+      .from("inventory_purchases")
+      .select("*")
+      .eq("id", purchaseId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return { success: false, message: "Purchase not found" };
+    }
+
+    const { error: delErr } = await admin
+      .from("inventory_purchases")
+      .delete()
+      .eq("id", purchaseId);
+    if (delErr) {
+      return { success: false, message: delErr.message };
+    }
+
+    await reconcileSupabasePurchaseDayItem(
+      admin,
+      existing.date,
+      existing.ingredient_id,
+      now,
+    );
+    return { success: true };
+  }
+
   const store = readLocalStore();
   if (!store.purchases) store.purchases = [];
   const idx = store.purchases.findIndex((p) => p.id === purchaseId);
@@ -1545,7 +2649,6 @@ export async function deleteInventoryPurchase(
 
   const [removed] = store.purchases.splice(idx, 1);
 
-  // Recalculate day item
   const day = store.days.find((d) => d.date === removed.date);
   if (day) {
     const itemIndex = store.dayItems.findIndex(
@@ -1603,9 +2706,8 @@ export async function deleteInventoryPurchase(
       store.dayItems[itemIndex].closing_breakdown = fifoRes.closingBreakdown;
       store.dayItems[itemIndex].wastage_breakdown = fifoRes.wastageBreakdown;
       store.dayItems[itemIndex].purchase_entries = remainingPurchases;
-      store.dayItems[itemIndex].updated_at = new Date().toISOString();
+      store.dayItems[itemIndex].updated_at = now;
 
-      // Recompute day stats
       const allDayItems = store.dayItems.filter(
         (di) => di.inventory_day_id === day.id,
       );
@@ -1623,19 +2725,11 @@ export async function deleteInventoryPurchase(
       day.total_used_value = Number(totalUsed.toFixed(2));
       day.total_wastage_value = Number(totalWastage.toFixed(2));
       day.total_purchase_value = Number(totalPurchase.toFixed(2));
-      day.updated_at = new Date().toISOString();
+      day.updated_at = now;
     }
   }
 
   writeLocalStore(store);
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin.from("inventory_purchases").delete().eq("id", purchaseId);
-    } catch {}
-  }
-
   return { success: true };
 }
 
@@ -1643,6 +2737,26 @@ export async function getInventoryPurchases(
   ingredientId?: string,
   date?: string,
 ): Promise<InventoryPurchaseRecord[]> {
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    let query = admin
+      .from("inventory_purchases")
+      .select("*")
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false });
+    if (ingredientId) query = query.eq("ingredient_id", ingredientId);
+    if (date) query = query.eq("date", date);
+    const { data, error } = await query;
+    if (!error && data) {
+      return (data as InventoryPurchaseRecord[]).map((p) => ({
+        ...p,
+        quantity: Number(p.quantity) || 0,
+        price_per_unit: Number(p.price_per_unit) || 0,
+        total_cost: Number(p.total_cost) || 0,
+      }));
+    }
+  }
+
   const store = readLocalStore();
   let list = store.purchases || [];
   if (ingredientId) {
@@ -1657,6 +2771,57 @@ export async function getInventoryPurchases(
 export async function clearAllPurchasesAndPriceHistory(
   ingredientId?: string,
 ): Promise<{ success: boolean; message: string; count: number }> {
+  const now = new Date().toISOString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    let count = 0;
+
+    if (ingredientId) {
+      const { data: existing } = await admin
+        .from("inventory_purchases")
+        .select("id")
+        .eq("ingredient_id", ingredientId);
+      count = existing?.length || 0;
+      await admin
+        .from("inventory_purchases")
+        .delete()
+        .eq("ingredient_id", ingredientId);
+    } else {
+      const { data: existing } = await admin
+        .from("inventory_purchases")
+        .select("id");
+      count = existing?.length || 0;
+      await admin
+        .from("inventory_purchases")
+        .delete()
+        .neq("id", "__never_match__");
+    }
+
+    const { data: unfinalizedDays } = await admin
+      .from("inventory_days")
+      .select("id, date")
+      .neq("status", "FINALIZED");
+
+    for (const d of (unfinalizedDays || []) as any[]) {
+      let itemQuery = admin
+        .from("inventory_day_items")
+        .select("*")
+        .eq("inventory_day_id", d.id);
+      if (ingredientId) itemQuery = itemQuery.eq("ingredient_id", ingredientId);
+      const { data: dayItemsRaw } = await itemQuery;
+      for (const item of (dayItemsRaw || []) as any[]) {
+        await reconcileSupabasePurchaseDayItem(admin, d.date, item.ingredient_id, now);
+      }
+    }
+
+    return {
+      success: true,
+      message: `Cleared ${count} purchases and reset price history`,
+      count,
+    };
+  }
+
   const store = readLocalStore();
   let count = 0;
 
@@ -1779,6 +2944,38 @@ export async function clearAllPurchasesAndPriceHistory(
 export async function archiveInventoryCategory(
   categoryId: string,
 ): Promise<{ success: boolean; message?: string }> {
+  const now = new Date().toISOString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: cat } = await admin
+      .from("inventory_categories")
+      .select("id")
+      .eq("id", categoryId)
+      .maybeSingle();
+    if (!cat) return { success: false, message: "Category not found" };
+
+    const { count: activeCount } = await admin
+      .from("inventory_ingredients")
+      .select("*", { count: "exact", head: true })
+      .eq("is_active", true)
+      .eq("category_id", categoryId);
+
+    if ((activeCount || 0) > 0) {
+      return {
+        success: false,
+        message: `Cannot archive category: ${activeCount} active ingredient(s) are assigned to it. Please move them to another category first.`,
+      };
+    }
+
+    const { error } = await admin
+      .from("inventory_categories")
+      .update({ is_active: false, updated_at: now })
+      .eq("id", categoryId);
+    if (error) return { success: false, message: error.message };
+    return { success: true };
+  }
+
   const store = readLocalStore();
   const catIndex = store.categories.findIndex((c) => c.id === categoryId);
   if (catIndex === -1) return { success: false, message: "Category not found" };
@@ -1818,6 +3015,22 @@ export async function moveIngredientCategory(
   ingredient?: InventoryIngredient;
   message?: string;
 }> {
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: targetCat } = await admin
+      .from("inventory_categories")
+      .select("id, name")
+      .eq("id", newCategoryId)
+      .maybeSingle();
+    if (!targetCat) return { success: false, message: "Target category not found" };
+
+    const updated = await updateInventoryIngredient(ingredientId, {
+      category_id: newCategoryId,
+    });
+    if (!updated) return { success: false, message: "Ingredient not found" };
+    return { success: true, ingredient: updated };
+  }
+
   const store = readLocalStore();
   const ingIndex = store.ingredients.findIndex((i) => i.id === ingredientId);
   if (ingIndex === -1)
@@ -1867,46 +3080,83 @@ export async function updateIngredientCost(
   ingredientId: string,
   costPerUnit: number,
 ): Promise<{ success: boolean; ingredient?: InventoryIngredient }> {
-  const store = readLocalStore();
-  const ingIndex = store.ingredients.findIndex((i) => i.id === ingredientId);
-  if (ingIndex === -1) return { success: false };
-
-  store.ingredients[ingIndex].cost_per_unit = Number(costPerUnit);
-  store.ingredients[ingIndex].updated_at = new Date().toISOString();
-
-  writeLocalStore(store);
-
-  if (await isSupabaseAvailable()) {
-    try {
-      const admin = getSupabaseAdminClient() as any;
-      await admin
-        .from("inventory_ingredients")
-        .update({
-          cost_per_unit: Number(costPerUnit),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", ingredientId);
-    } catch {}
-  }
-
-  return { success: true, ingredient: store.ingredients[ingIndex] };
+  const updated = await updateInventoryIngredient(ingredientId, {
+    cost_per_unit: Number(costPerUnit),
+  });
+  return updated ? { success: true, ingredient: updated } : { success: false };
 }
 
 // 10. Movements (Audited Purchases and Wastage)
 export async function recordInventoryMovement(
   movement: Omit<InventoryMovement, "id" | "created_at">,
 ): Promise<InventoryMovement> {
-  const store = readLocalStore();
+  const now = new Date().toISOString();
   const id = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const targetDate = movement.date || getKolkataDateString();
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const dbMov = {
+      id,
+      inventory_day_id: movement.inventory_day_id || null,
+      ingredient_id: movement.ingredient_id,
+      date: targetDate,
+      movement_type: movement.movement_type,
+      quantity: Number(movement.quantity),
+      unit: movement.unit,
+      reason: movement.reason || null,
+      supplier: movement.supplier || null,
+      cost: movement.cost ?? null,
+      recorded_by: movement.recorded_by || "Staff",
+      notes: movement.notes || null,
+      created_at: now,
+    };
+
+    const { error: movErr } = await admin.from("inventory_movements").insert(dbMov);
+    if (movErr) {
+      throw new Error(`Failed to record movement: ${movErr.message}`);
+    }
+
+    // Reconcile into target date's day item if day exists
+    const { data: day } = await admin
+      .from("inventory_days")
+      .select("id, status")
+      .eq("date", targetDate)
+      .maybeSingle();
+
+    if (day && day.status !== "FINALIZED") {
+      const { data: itemRaw } = await admin
+        .from("inventory_day_items")
+        .select("*")
+        .eq("inventory_day_id", day.id)
+        .eq("ingredient_id", movement.ingredient_id)
+        .maybeSingle();
+      if (itemRaw) {
+        const patch: DayItemUpdateInput = { id: itemRaw.id };
+        if (movement.movement_type === "PURCHASE") {
+          patch.purchased_qty = (Number(itemRaw.purchased_qty) || 0) + Number(movement.quantity);
+        } else if (movement.movement_type === "WASTAGE") {
+          patch.wastage_qty = (Number(itemRaw.wastage_qty) || 0) + Number(movement.quantity);
+        }
+        await updateDayItemsBatch(day.id, [patch], movement.recorded_by || "Staff");
+      }
+    }
+
+    return {
+      ...dbMov,
+      ingredient_name: movement.ingredient_name,
+    } as InventoryMovement;
+  }
+
+  const store = readLocalStore();
   const newMov: InventoryMovement = {
     id,
     ...movement,
-    created_at: new Date().toISOString(),
+    created_at: now,
   };
 
   store.movements.unshift(newMov);
 
-  const targetDate = movement.date || getKolkataDateString();
   const day = store.days.find((d) => d.date === targetDate);
   if (day) {
     const itemIndex = store.dayItems.findIndex(
@@ -1947,6 +3197,27 @@ export async function getInventoryMovements(
   ingredientId?: string,
   limit: number = 50,
 ): Promise<InventoryMovement[]> {
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    let query = admin
+      .from("inventory_movements")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (ingredientId) query = query.eq("ingredient_id", ingredientId);
+    const { data, error } = await query;
+    if (!error && data) {
+      const ingredients = await getInventoryIngredients();
+      const ingMap = new Map(ingredients.map((i) => [i.id, i.name]));
+      return (data as InventoryMovement[]).map((m) => ({
+        ...m,
+        quantity: Number(m.quantity) || 0,
+        cost: m.cost !== null && m.cost !== undefined ? Number(m.cost) : null,
+        ingredient_name: ingMap.get(m.ingredient_id) || m.ingredient_id,
+      }));
+    }
+  }
+
   const store = readLocalStore();
   let list = store.movements;
   if (ingredientId) {
@@ -2081,16 +3352,93 @@ export async function getInventoryAnalytics(
   startDate: string,
   endDate: string,
 ): Promise<InventoryAnalyticsData> {
-  const store = readLocalStore();
   const categories = await getInventoryCategories();
   const ingredients = await getInventoryIngredients();
 
-  const finalizedDays = store.days
-    .filter(
-      (d) =>
-        d.date >= startDate && d.date <= endDate && d.status === "FINALIZED",
-    )
-    .sort((a, b) => a.date.localeCompare(b.date));
+  let finalizedDays: InventoryDay[] = [];
+  let allRelevantDayItems: InventoryDayItem[] = [];
+  let allRelevantPurchases: InventoryPurchaseRecord[] = [];
+
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: daysData } = await admin
+      .from("inventory_days")
+      .select("*")
+      .gte("date", startDate)
+      .lte("date", endDate)
+      .eq("status", "FINALIZED")
+      .order("date", { ascending: true });
+
+    finalizedDays = (daysData || []) as InventoryDay[];
+
+    if (finalizedDays.length > 0) {
+      const dayIds = finalizedDays.map((d) => d.id);
+      const { data: itemsData } = await admin
+        .from("inventory_day_items")
+        .select("*")
+        .in("inventory_day_id", dayIds);
+      allRelevantDayItems = ((itemsData || []) as any[]).map((it) => ({
+        ...it,
+        opening_qty: Number(it.opening_qty) || 0,
+        purchased_qty: Number(it.purchased_qty) || 0,
+        wastage_qty: Number(it.wastage_qty) || 0,
+        closing_actual_qty:
+          it.closing_actual_qty !== null && it.closing_actual_qty !== undefined
+            ? Number(it.closing_actual_qty)
+            : null,
+        calculated_used_qty:
+          it.calculated_used_qty !== null && it.calculated_used_qty !== undefined
+            ? Number(it.calculated_used_qty)
+            : null,
+        unit_cost:
+          it.unit_cost !== null && it.unit_cost !== undefined
+            ? Number(it.unit_cost)
+            : null,
+        closing_stock_value:
+          it.closing_stock_value !== null && it.closing_stock_value !== undefined
+            ? Number(it.closing_stock_value)
+            : null,
+        used_cost:
+          it.used_cost !== null && it.used_cost !== undefined
+            ? Number(it.used_cost)
+            : null,
+        wastage_cost:
+          it.wastage_cost !== null && it.wastage_cost !== undefined
+            ? Number(it.wastage_cost)
+            : null,
+        total_purchase_cost:
+          it.total_purchase_cost !== null && it.total_purchase_cost !== undefined
+            ? Number(it.total_purchase_cost)
+            : 0,
+      }));
+    }
+
+    const { data: purchasesData } = await admin
+      .from("inventory_purchases")
+      .select("*")
+      .gte("date", startDate)
+      .lte("date", endDate)
+      .order("date", { ascending: false });
+
+    allRelevantPurchases = ((purchasesData || []) as any[]).map((p) => ({
+      ...p,
+      quantity: Number(p.quantity) || 0,
+      price_per_unit: Number(p.price_per_unit) || 0,
+      total_cost: Number(p.total_cost) || 0,
+    }));
+  } else {
+    const store = readLocalStore();
+    finalizedDays = store.days
+      .filter(
+        (d) =>
+          d.date >= startDate && d.date <= endDate && d.status === "FINALIZED",
+      )
+      .sort((a, b) => a.date.localeCompare(b.date));
+    allRelevantDayItems = store.dayItems;
+    allRelevantPurchases = (store.purchases || []).filter(
+      (p) => p.date >= startDate && p.date <= endDate,
+    );
+  }
 
   const latestFinalizedDay =
     finalizedDays.length > 0 ? finalizedDays[finalizedDays.length - 1] : null;
@@ -2101,7 +3449,7 @@ export async function getInventoryAnalytics(
   let latestClosingStockValue = 0;
 
   if (latestFinalizedDay) {
-    const latestItems = store.dayItems.filter(
+    const latestItems = allRelevantDayItems.filter(
       (di) => di.inventory_day_id === latestFinalizedDay.id,
     );
     for (const it of latestItems) {
@@ -2159,7 +3507,7 @@ export async function getInventoryAnalytics(
   let missingCostItemsCount = 0;
 
   for (const day of finalizedDays) {
-    const dayItems = store.dayItems.filter(
+    const dayItems = allRelevantDayItems.filter(
       (di) => di.inventory_day_id === day.id,
     );
     let dayUsedVal = 0;
@@ -2232,7 +3580,7 @@ export async function getInventoryAnalytics(
 
   // In latest day, record category closing stock value
   if (latestFinalizedDay) {
-    const latestItems = store.dayItems.filter(
+    const latestItems = allRelevantDayItems.filter(
       (di) => di.inventory_day_id === latestFinalizedDay.id,
     );
     for (const it of latestItems) {
@@ -2294,8 +3642,7 @@ export async function getInventoryAnalytics(
     }));
 
   // Filter purchases for date range
-  const purchasesHistory = (store.purchases || [])
-    .filter((p) => p.date >= startDate && p.date <= endDate)
+  const purchasesHistory = allRelevantPurchases
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((p) => {
       const ing = ingredients.find((i) => i.id === p.ingredient_id);
