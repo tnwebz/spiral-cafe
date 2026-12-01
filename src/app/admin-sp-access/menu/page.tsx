@@ -34,10 +34,11 @@ export default function AdminMenuPage() {
   const [deletingItem, setDeletingItem] = useState<DynamicMenuItem | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [isCreateComboOpen, setIsCreateComboOpen] = useState(false);
-  const [menuCategories, setMenuCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [menuCategories, setMenuCategories] = useState<Array<{ id: string; name: string; isCustom?: boolean }>>([]);
   const [isCreateCatOpen, setIsCreateCatOpen] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [creatingCat, setCreatingCat] = useState(false);
+  const [deletingCatId, setDeletingCatId] = useState<string | null>(null);
   const [catNotice, setCatNotice] = useState<string | null>(null);
 
   const fetchCategories = useCallback(async () => {
@@ -170,6 +171,31 @@ export default function AdminMenuPage() {
     }
   };
 
+  const handleDeleteCategory = async (cat: { id: string; name: string }) => {
+    if (!confirm(`Delete custom category "${cat.name}" from Menu Management & Inventory?`)) return;
+    setDeletingCatId(cat.id);
+    try {
+      const res = await fetch(`/api/menu/categories?id=${encodeURIComponent(cat.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.error || "Failed to delete category.");
+        return;
+      }
+      if (categoryFilter === cat.name) {
+        setCategoryFilter("ALL");
+      }
+      setCatNotice(`Category "${cat.name}" deleted.`);
+      setTimeout(() => setCatNotice(null), 4000);
+      await fetchCategories();
+    } catch {
+      alert("Error deleting category.");
+    } finally {
+      setDeletingCatId(null);
+    }
+  };
+
   const safeItems = Array.isArray(items) ? items : [];
   const categories = Array.from(
     new Set([
@@ -219,10 +245,10 @@ export default function AdminMenuPage() {
               type="button"
               onClick={() => setIsCreateCatOpen(true)}
               className="flex items-center gap-2 px-3.5 py-2.5 bg-[#2C1710] hover:bg-black text-white rounded-xl text-xs font-heading font-extrabold shadow-md transition-all active:scale-95 cursor-pointer"
-              title="Create a new menu category (also syncs to Inventory)"
+              title="Create or delete menu categories (syncs with Inventory)"
             >
               <Tag size={15} />
-              <span>+ NEW CATEGORY</span>
+              <span>CATEGORIES</span>
             </button>
 
             <button
@@ -505,57 +531,95 @@ export default function AdminMenuPage() {
         onComboCreated={fetchMenu}
       />
 
-      {/* CREATE CATEGORY MODAL */}
+      {/* CREATE / MANAGE CATEGORIES MODAL */}
       {isCreateCatOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-200 space-y-5">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-[#CA340A]/10 text-[#CA340A] flex items-center justify-center">
                 <Tag size={20} />
               </div>
               <div>
                 <h3 className="font-heading font-extrabold text-base text-[#2C1710]">
-                  Create New Category
+                  Manage Menu Categories
                 </h3>
                 <p className="text-xs text-zinc-500">
-                  Adds a new category to Menu Management and syncs it to Inventory.
+                  Create or remove custom categories (synced with Inventory).
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="space-y-4">
+            <form onSubmit={handleCreateCategory} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-zinc-700 mb-1">
-                  Category Name *
+                  New Category Name *
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={newCatName}
-                  onChange={(e) => setNewCatName(e.target.value)}
-                  placeholder="e.g. Desserts, Mocktails, Wraps"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFF9F5] border border-zinc-200 text-xs font-semibold text-zinc-900 focus:border-[#CA340A] focus:outline-none"
-                  autoFocus
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateCatOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-600 hover:bg-zinc-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingCat || !newCatName.trim()}
-                  className="px-5 py-2 rounded-xl bg-[#CA340A] hover:bg-[#A82806] text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  {creatingCat ? "Creating..." : "Create Category"}
-                </button>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newCatName}
+                    onChange={(e) => setNewCatName(e.target.value)}
+                    placeholder="e.g. Desserts, Mocktails, Wraps"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-zinc-200 text-xs font-semibold text-zinc-900 focus:border-[#CA340A] focus:outline-none"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingCat || !newCatName.trim()}
+                    className="px-4 py-2 rounded-xl bg-[#CA340A] hover:bg-[#A82806] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {creatingCat ? "Adding..." : "+ Add"}
+                  </button>
+                </div>
               </div>
             </form>
+
+            {/* Custom Categories List with Delete Option */}
+            <div className="border-t border-zinc-100 pt-3 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Custom Categories
+              </p>
+              {menuCategories.filter((c) => c.isCustom).length === 0 ? (
+                <p className="text-xs text-zinc-400 py-2">
+                  No custom categories created yet.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                  {menuCategories
+                    .filter((c) => c.isCustom)
+                    .map((cat) => (
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#FFF9F5] border border-zinc-200/80"
+                      >
+                        <span className="text-xs font-bold text-[#2C1710]">
+                          {cat.name}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingCatId === cat.id}
+                          onClick={() => handleDeleteCategory(cat)}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition cursor-pointer disabled:opacity-40"
+                          title={`Delete ${cat.name}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setIsCreateCatOpen(false)}
+                className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-600 hover:bg-zinc-50 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

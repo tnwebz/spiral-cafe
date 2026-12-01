@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminAuth } from "@/lib/auth";
 import { getAllMenuItems } from "@/lib/db";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { getInventoryCategories, createInventoryCategory } from "@/lib/inventory";
+import { getInventoryCategories, createInventoryCategory, archiveInventoryCategory } from "@/lib/inventory";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +24,10 @@ export const DEFAULT_MENU_CATEGORIES = [
 
 export async function GET() {
   try {
-    const map = new Map<string, { id: string; name: string }>();
+    const map = new Map<string, { id: string; name: string; isCustom?: boolean }>();
 
     for (const c of DEFAULT_MENU_CATEGORIES) {
-      map.set(c.id.toLowerCase(), c);
+      map.set(c.id.toLowerCase(), { ...c, isCustom: false });
     }
 
     // Include custom menu categories synced into inventory_categories
@@ -37,7 +37,7 @@ export async function GET() {
         if (ic.id.startsWith("menu_cat_")) {
           const slug = ic.id.replace(/^menu_cat_/, "");
           if (!map.has(slug.toLowerCase())) {
-            map.set(slug.toLowerCase(), { id: slug, name: ic.name });
+            map.set(slug.toLowerCase(), { id: slug, name: ic.name, isCustom: true });
           }
         }
       }
@@ -50,7 +50,7 @@ export async function GET() {
         const cid = (it.categoryId || "").trim();
         const cname = (it.categoryName || cid).trim();
         if (cid && !map.has(cid.toLowerCase())) {
-          map.set(cid.toLowerCase(), { id: cid, name: cname });
+          map.set(cid.toLowerCase(), { id: cid, name: cname, isCustom: true });
         }
       }
     } catch {}
@@ -162,6 +162,68 @@ export async function POST(req: NextRequest) {
     console.error("Create menu category error:", err);
     return NextResponse.json(
       { success: false, error: err.message || "Failed to create category." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const authError = await requireAdminAuth(req, "ADMIN");
+  if (authError) return authError;
+
+  try {
+    const url = new URL(req.url);
+    const id = (url.searchParams.get("id") || "").trim();
+    if (!id) {
+      return NextResponse.json(
+        { success: false, error: "Category id is required." },
+        { status: 400 }
+      );
+    }
+
+    const isDefault = DEFAULT_MENU_CATEGORIES.some(
+      (c) => c.id.toLowerCase() === id.toLowerCase()
+    );
+    if (isDefault) {
+      return NextResponse.json(
+        { success: false, error: "Default menu categories cannot be deleted." },
+        { status: 400 }
+      );
+    }
+
+    // Ensure no menu items still belong to this category
+    const items = await getAllMenuItems();
+    const matchingItems = items.filter(
+      (it) => (it.categoryId || "").toLowerCase() === id.toLowerCase()
+    );
+    if (matchingItems.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot delete category: ${matchingItems.length} menu item(s) still belong to it. Move or delete those items first.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // Archive/remove the synced inventory category
+    const invId = `menu_cat_${id}`;
+    const res = await archiveInventoryCategory(invId);
+    if (!res.success && res.message && !res.message.includes("not found")) {
+      return NextResponse.json(
+        { success: false, error: res.message },
+        { status: 400 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Category deleted from Menu Management & Inventory.",
+    });
+  } catch (err: any) {
+    console.error("Delete menu category error:", err);
+    return NextResponse.json(
+      { success: false, error: err.message || "Failed to delete category." },
       { status: 500 }
     );
   }
