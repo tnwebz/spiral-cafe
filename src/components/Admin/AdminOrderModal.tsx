@@ -30,6 +30,7 @@ interface MenuItem {
   categoryName?: string;
   dietType?: string;
   available?: boolean;
+  variants?: Array<{ id: string; name: string; price: number }>;
 }
 
 function getDishDiet(dish: { name?: string; dietType?: string }) {
@@ -71,6 +72,7 @@ export default function AdminOrderModal({
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [loadingMenu, setLoadingMenu] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>("");
+  const [variantPickerDish, setVariantPickerDish] = useState<MenuItem | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set());
 
@@ -724,8 +726,13 @@ export default function AdminOrderModal({
             /* Products Grid (Warm Alabaster & Orange Palette, comfortable vertical height) */
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
               {filteredItems.map((dish) => {
-                const dineInQty = getDishDineInQty(dish.id);
-                const parcelQty = getDishParcelQty(dish.id);
+                const hasVariants = Boolean(dish.variants && dish.variants.length > 0);
+                const dineInQty = hasVariants
+                  ? dish.variants!.reduce((sum, v) => sum + getDishDineInQty(`${dish.id}__var_${v.id}`), 0)
+                  : getDishDineInQty(dish.id);
+                const parcelQty = hasVariants
+                  ? dish.variants!.reduce((sum, v) => sum + getDishParcelQty(`${dish.id}__var_${v.id}`), 0)
+                  : getDishParcelQty(dish.id);
                 const totalInCart = dineInQty + parcelQty;
                 const diet = getDishDiet(dish);
                 const isVeg = diet === "veg";
@@ -733,7 +740,11 @@ export default function AdminOrderModal({
                 return (
                   <div
                     key={dish.id}
-                    onClick={() => handleAddItem(dish, isSeparateTakeaway ? true : false)}
+                    onClick={() =>
+                      hasVariants
+                        ? setVariantPickerDish(dish)
+                        : handleAddItem(dish, isSeparateTakeaway ? true : false)
+                    }
                     className={`bg-white rounded-2xl p-4 sm:p-5 border transition-all duration-150 flex flex-col justify-between min-h-[142px] cursor-pointer select-none group relative ${
                       totalInCart > 0
                         ? "border-[#CA340A] shadow-md ring-2 ring-[#CA340A]/20 bg-[#FFFBF7]"
@@ -763,16 +774,31 @@ export default function AdminOrderModal({
                           title={isVeg ? "Pure Veg" : "Non-Veg"}
                         />
                       </div>
+                      {hasVariants && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#CA340A]/10 text-[#CA340A] text-[10px] font-extrabold uppercase tracking-wider">
+                          {dish.variants!.length} Varieties
+                        </span>
+                      )}
                     </div>
 
                     {/* Bottom: Price + Quick Controls (Enlarged for quick tapping) */}
                     <div className="mt-3.5 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
                       <span className="font-heading font-black text-base sm:text-lg text-[#CA340A] tracking-tight shrink-0">
-                        ₹{dish.price}
+                        {hasVariants
+                          ? `From ₹${Math.min(...dish.variants!.map((v) => v.price))}`
+                          : `₹${dish.price}`}
                       </span>
 
                       <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()}>
-                        {/* Direct Parcel button */}
+                        {hasVariants ? (
+                          <button
+                            type="button"
+                            onClick={() => setVariantPickerDish(dish)}
+                            className="h-8 px-3 rounded-xl font-bold text-xs flex items-center gap-1 bg-[#2C1710] hover:bg-black text-white cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <span>Select</span>
+                          </button>
+                        ) : (
                         <button
                           type="button"
                           onClick={() => handleAddItem(dish, true)}
@@ -786,6 +812,7 @@ export default function AdminOrderModal({
                           <ShoppingBag size={14} className="shrink-0" />
                           <span className="text-xs whitespace-nowrap">{isSeparateTakeaway ? "Add Parcel" : "Parcel"}</span>
                         </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1017,6 +1044,81 @@ export default function AdminOrderModal({
           </div>
         </aside>
       </div>
+
+      {/* VARIETY PICKER MODAL FOR PRODUCTS WITH ADD-ONS / VARIETIES */}
+      {variantPickerDish && variantPickerDish.variants && (
+        <div
+          className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setVariantPickerDish(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#CA340A]/20 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <div>
+                <h3 className="font-heading font-extrabold text-base text-[#2C1710]">
+                  {variantPickerDish.name}
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Choose a variety to add to order
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariantPickerDish(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {variantPickerDish.variants.map((v) => {
+                const vItem: MenuItem = {
+                  ...variantPickerDish,
+                  id: `${variantPickerDish.id}__var_${v.id}`,
+                  name: v.name,
+                  price: v.price,
+                };
+                const vDine = getDishDineInQty(vItem.id);
+                const vParcel = getDishParcelQty(vItem.id);
+                return (
+                  <div
+                    key={v.id}
+                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#FFF9F5] border border-[#CA340A]/15"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#2C1710] truncate">{v.name}</p>
+                      <p className="text-xs font-extrabold text-[#CA340A]">₹{v.price}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleAddItem(vItem, isSeparateTakeaway ? true : false)}
+                        className="px-3 py-1.5 rounded-xl bg-[#CA340A] hover:bg-[#A82806] text-white text-xs font-bold cursor-pointer flex items-center gap-1"
+                      >
+                        <Plus size={12} />
+                        <span>Add {vDine > 0 ? `(${vDine})` : ""}</span>
+                      </button>
+                      {!isSeparateTakeaway && (
+                        <button
+                          type="button"
+                          onClick={() => handleAddItem(vItem, true)}
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold cursor-pointer flex items-center gap-1"
+                        >
+                          <ShoppingBag size={12} />
+                          <span>Parcel {vParcel > 0 ? `(${vParcel})` : ""}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

@@ -367,9 +367,18 @@ export default function AdminMenuPage() {
                             )}
                           </div>
                           <div>
-                            <h4 className="font-bold text-sm text-[#2C1710]">{item.name}</h4>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4 className="font-bold text-sm text-[#2C1710]">{item.name}</h4>
+                              {item.variants && item.variants.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-[#CA340A]/10 text-[#CA340A] text-[9px] font-extrabold uppercase tracking-wider">
+                                  {item.variants.length} Varieties
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-[#52525b] line-clamp-1 max-w-xs">
-                              {item.description}
+                              {item.variants && item.variants.length > 0
+                                ? item.variants.map((v) => `${v.name} (₹${v.price})`).join(" • ")
+                                : item.description}
                             </p>
                           </div>
                         </div>

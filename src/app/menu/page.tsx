@@ -323,6 +323,7 @@ function MenuContent() {
                   ...(d.badge && d.badge !== "none" ? [d.badge] : []),
                 ],
                 available: d.available ?? true,
+                variants: d.variants,
               };
             });
           }

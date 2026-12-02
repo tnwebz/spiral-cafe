@@ -15,6 +15,8 @@ import {
   X,
   Sparkles,
   Save,
+  Plus,
+  Trash2,
 } from "lucide-react";
 
 export const CATEGORY_OPTIONS = [
@@ -60,6 +62,24 @@ export default function AddMenuItemPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [categoryOptions, setCategoryOptions] = useState(CATEGORY_OPTIONS);
+  const [variants, setVariants] = useState<Array<{ id: string; name: string; price: string }>>([]);
+
+  const addVariantRow = () => {
+    setVariants((prev) => [
+      ...prev,
+      { id: `var_${Date.now()}_${prev.length + 1}`, name: "", price: "" },
+    ]);
+  };
+
+  const updateVariantRow = (idx: number, field: "name" | "price", value: string) => {
+    setVariants((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const removeVariantRow = (idx: number) => {
+    setVariants((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   useEffect(() => {
     fetch("/api/menu/categories", { cache: "no-store" })
@@ -113,9 +133,20 @@ export default function AddMenuItemPage() {
       setFormError("Item name is required.");
       return;
     }
-    const numPrice = parseFloat(price);
+    const cleanVariants = variants
+      .filter((v) => v.name.trim() && !isNaN(parseFloat(v.price)) && parseFloat(v.price) > 0)
+      .map((v, i) => ({
+        id: v.id || `var_${i + 1}`,
+        name: v.name.trim(),
+        price: parseFloat(v.price),
+      }));
+
+    let numPrice = parseFloat(price);
+    if ((isNaN(numPrice) || numPrice <= 0) && cleanVariants.length > 0) {
+      numPrice = Math.min(...cleanVariants.map((v) => v.price));
+    }
     if (isNaN(numPrice) || numPrice <= 0) {
-      setFormError("Please enter a valid price (e.g. 240).");
+      setFormError("Please enter a valid price (or add varieties with valid prices).");
       return;
     }
 
@@ -155,6 +186,7 @@ export default function AddMenuItemPage() {
           image: finalImage,
           storagePath: storagePath || undefined,
           available,
+          variants: cleanVariants.length > 0 ? cleanVariants : undefined,
           adminUser: "Admin",
         }),
       });
@@ -344,6 +376,60 @@ export default function AddMenuItemPage() {
                     className="w-full px-3 py-2 bg-[#FFF9F5] border border-zinc-200 rounded-xl text-xs font-semibold text-[#2C1710]"
                   />
                 </div>
+              </div>
+
+              {/* Varieties / Add-on Options Section */}
+              <div className="pt-4 border-t border-zinc-100 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#2C1710] uppercase tracking-wider">
+                      Product Varieties / Add-ons (Optional)
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      Add 2, 3, or more varieties with separate prices (e.g. Cheese Cake (Caramel) — ₹225).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addVariantRow}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#2C1710] hover:bg-black text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    <Plus size={13} />
+                    <span>Add Variety</span>
+                  </button>
+                </div>
+
+                {variants.length > 0 && (
+                  <div className="space-y-2">
+                    {variants.map((v, idx) => (
+                      <div key={v.id || idx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={v.name}
+                          onChange={(e) => updateVariantRow(idx, "name", e.target.value)}
+                          placeholder="e.g. Cheese Cake (Caramel)"
+                          className="flex-1 px-3 py-2 bg-[#FFF9F5] border border-[#CA340A]/20 rounded-xl text-xs font-semibold text-[#2C1710] focus:border-[#CA340A] focus:outline-none"
+                        />
+                        <input
+                          type="number"
+                          step="1"
+                          value={v.price}
+                          onChange={(e) => updateVariantRow(idx, "price", e.target.value)}
+                          placeholder="₹ Price"
+                          className="w-24 px-3 py-2 bg-[#FFF9F5] border border-[#CA340A]/20 rounded-xl text-xs font-bold text-[#2C1710] focus:border-[#CA340A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeVariantRow(idx)}
+                          className="p-2 rounded-xl text-red-600 hover:bg-red-50 transition cursor-pointer"
+                          title="Remove variety"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

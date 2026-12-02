@@ -35,12 +35,30 @@ export async function POST(req: NextRequest) {
       storagePath,
       cloudinaryPublicId,
       available = true,
+      variants,
       adminUser = "admin",
     } = body;
 
-    if (!name || typeof price !== "number" || !categoryId) {
+    const cleanVariants = Array.isArray(variants)
+      ? variants
+          .filter((v: any) => v && String(v.name || "").trim() && !isNaN(Number(v.price)))
+          .map((v: any, idx: number) => ({
+            id: String(v.id || `var_${Date.now()}_${idx}`),
+            name: String(v.name).trim(),
+            price: Number(v.price),
+          }))
+      : undefined;
+
+    const effectivePrice =
+      typeof price === "number" && price > 0
+        ? price
+        : cleanVariants && cleanVariants.length > 0
+        ? Math.min(...cleanVariants.map((v: any) => v.price))
+        : Number(price) || 0;
+
+    if (!name || isNaN(effectivePrice) || effectivePrice <= 0 || !categoryId) {
       return NextResponse.json(
-        { success: false, error: "Name, price, and category are required." },
+        { success: false, error: "Name, valid price (or varieties), and category are required." },
         { status: 400 }
       );
     }
@@ -49,7 +67,7 @@ export async function POST(req: NextRequest) {
       {
         name: name.trim(),
         description: description.trim(),
-        price,
+        price: effectivePrice,
         originalPrice: originalPrice ? Number(originalPrice) : undefined,
         categoryId,
         categoryName: categoryName || categoryId,
@@ -61,6 +79,7 @@ export async function POST(req: NextRequest) {
         storagePath: storagePath || cloudinaryPublicId,
         cloudinaryPublicId: storagePath || cloudinaryPublicId,
         available: Boolean(available),
+        variants: cleanVariants && cleanVariants.length > 0 ? cleanVariants : undefined,
       },
       adminUser
     );

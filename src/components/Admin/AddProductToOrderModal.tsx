@@ -27,6 +27,7 @@ interface MenuItem {
   categoryName?: string;
   dietType?: string;
   available?: boolean;
+  variants?: Array<{ id: string; name: string; price: number }>;
 }
 
 function getDishDiet(dish: { name?: string; dietType?: string }) {
@@ -61,6 +62,7 @@ export default function AddProductToOrderModal({
   const [loadingMenu, setLoadingMenu] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("");
+  const [variantPickerDish, setVariantPickerDish] = useState<MenuItem | null>(null);
   const [itemQuantities, setItemQuantities] = useState<Record<string, number>>({});
   const [itemParcelFlags, setItemParcelFlags] = useState<Record<string, boolean>>({});
   const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set());
@@ -538,6 +540,7 @@ export default function AddProductToOrderModal({
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3">
               {filteredItems.map((dish) => {
+                const hasVariants = Boolean(dish.variants && dish.variants.length > 0);
                 const qty = getQty(dish.id);
                 const isParcel = Boolean(itemParcelFlags[dish.id]);
                 const isAddingThis = addingId === dish.id;
@@ -564,15 +567,22 @@ export default function AddProductToOrderModal({
                           title={isVeg ? "Pure Veg" : "Non-Veg"}
                         />
                       </div>
+                      {hasVariants && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#CA340A]/10 text-[#CA340A] text-[10px] font-extrabold uppercase tracking-wider">
+                          {dish.variants!.length} Varieties
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-zinc-100 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="font-heading font-black text-sm sm:text-base text-[#CA340A] tracking-tight">
-                          ₹{dish.price}
+                          {hasVariants
+                            ? `From ₹${Math.min(...dish.variants!.map((v) => v.price))}`
+                            : `₹${dish.price}`}
                         </span>
 
-                        {/* Stepper & Parcel Toggle (Enlarged for touch & quick tap) */}
+                        {!hasVariants && (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -608,8 +618,18 @@ export default function AddProductToOrderModal({
                             </button>
                           </div>
                         </div>
+                        )}
                       </div>
 
+                      {hasVariants ? (
+                        <button
+                          type="button"
+                          onClick={() => setVariantPickerDish(dish)}
+                          className="w-full py-2 px-3 bg-[#2C1710] hover:bg-black text-white font-heading font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+                        >
+                          <span>Select Variety</span>
+                        </button>
+                      ) : (
                       <button
                         type="button"
                         disabled={isAddingThis}
@@ -628,6 +648,7 @@ export default function AddProductToOrderModal({
                           </>
                         )}
                       </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -636,6 +657,69 @@ export default function AddProductToOrderModal({
           )}
         </main>
       </div>
+
+      {/* VARIETY PICKER MODAL */}
+      {variantPickerDish && variantPickerDish.variants && (
+        <div
+          className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setVariantPickerDish(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#CA340A]/20 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <div>
+                <h3 className="font-heading font-extrabold text-base text-[#2C1710]">
+                  {variantPickerDish.name}
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Choose a variety to add to Order #{order?.orderNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariantPickerDish(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {variantPickerDish.variants.map((v) => {
+                const vItem: MenuItem = {
+                  ...variantPickerDish,
+                  id: `${variantPickerDish.id}__var_${v.id}`,
+                  name: v.name,
+                  price: v.price,
+                };
+                const isAddingThis = addingId === vItem.id;
+                return (
+                  <div
+                    key={v.id}
+                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#FFF9F5] border border-[#CA340A]/15"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#2C1710] truncate">{v.name}</p>
+                      <p className="text-xs font-extrabold text-[#CA340A]">₹{v.price}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isAddingThis}
+                      onClick={() => handleAddCatalogItem(vItem)}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#CA340A] hover:bg-[#A72B08] text-white text-xs font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <Plus size={12} />
+                      <span>{isAddingThis ? "Adding..." : "Add"}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

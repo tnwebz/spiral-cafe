@@ -649,6 +649,12 @@ export interface Settlement {
   settledAt: string;
 }
 
+export interface MenuItemVariant {
+  id: string;
+  name: string;
+  price: number;
+}
+
 export interface DynamicMenuItem {
   id: string;
   name: string;
@@ -665,6 +671,7 @@ export interface DynamicMenuItem {
   storagePath?: string | null;
   cloudinaryPublicId?: string | null;
   available: boolean;
+  variants?: MenuItemVariant[];
   createdAt: string;
   updatedAt: string;
 }

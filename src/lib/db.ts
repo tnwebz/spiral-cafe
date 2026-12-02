@@ -14,6 +14,7 @@ import type {
   InvoiceItemSnapshot,
   Settlement,
   DynamicMenuItem,
+  MenuItemVariant,
   AuditLog,
   CafeConfig,
   OrderType,
@@ -36,6 +37,7 @@ export type {
   InvoiceItemSnapshot,
   Settlement,
   DynamicMenuItem,
+  MenuItemVariant,
   AuditLog,
   CafeConfig,
 };
@@ -266,11 +268,52 @@ function mapDbOrderItemToOrderItem(row: any): OrderItem {
   };
 }
 
+function extractVariantsFromDescription(rawDesc: string): {
+  cleanDescription: string;
+  variants: MenuItemVariant[];
+} {
+  const raw = rawDesc || "";
+  const match = raw.match(/\[VARIANTS:(\[[\s\S]*?\])\]/);
+  let variants: MenuItemVariant[] = [];
+  if (match && match[1]) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      if (Array.isArray(parsed)) {
+        variants = parsed
+          .filter((v) => v && typeof v.name === "string" && v.name.trim() && !isNaN(Number(v.price)))
+          .map((v, idx) => ({
+            id: String(v.id || `var_${idx + 1}`),
+            name: v.name.trim(),
+            price: Number(v.price),
+          }));
+      }
+    } catch {}
+  }
+  const cleanDescription = raw.replace(/\s*\[VARIANTS:\[[\s\S]*?\]\]/g, "").trim();
+  return { cleanDescription, variants };
+}
+
+function encodeVariantsIntoDescription(description: string, variants?: MenuItemVariant[]): string {
+  const clean = (description || "").replace(/\s*\[VARIANTS:\[[\s\S]*?\]\]/g, "").trim();
+  if (!variants || variants.length === 0) return clean;
+  const sanitized = variants
+    .filter((v) => v && v.name && v.name.trim() && !isNaN(Number(v.price)))
+    .map((v, idx) => ({
+      id: v.id || `var_${idx + 1}`,
+      name: v.name.trim(),
+      price: Number(v.price),
+    }));
+  if (sanitized.length === 0) return clean;
+  const tag = `[VARIANTS:${JSON.stringify(sanitized)}]`;
+  return clean ? `${clean} ${tag}` : tag;
+}
+
 function mapDbMenuItemToMenuItem(row: any): DynamicMenuItem {
+  const { cleanDescription, variants } = extractVariantsFromDescription(row.description || "");
   return {
     id: row.id,
     name: row.name,
-    description: row.description || "",
+    description: cleanDescription,
     price: Number(row.price || 0),
     originalPrice: row.original_price != null ? Number(row.original_price) : undefined,
     categoryId: row.category_id,
@@ -283,6 +326,7 @@ function mapDbMenuItemToMenuItem(row: any): DynamicMenuItem {
     storagePath: row.cloudinary_public_id || undefined,
     cloudinaryPublicId: row.cloudinary_public_id || undefined,
     available: Boolean(row.available),
+    variants: variants.length > 0 ? variants : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -2481,10 +2525,12 @@ export async function createMenuItem(
   const now = new Date().toISOString();
   const id = `item_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
+  const encodedDesc = encodeVariantsIntoDescription(item.description || "", item.variants);
+
   const row: Database["public"]["Tables"]["menu_items"]["Insert"] = {
     id,
     name: item.name,
-    description: item.description || "",
+    description: encodedDesc,
     price: item.price,
     original_price: item.originalPrice ?? null,
     category_id: item.categoryId,
@@ -2524,7 +2570,16 @@ export async function updateMenuItem(
   };
 
   if (updates.name !== undefined) dbUpdates.name = updates.name;
-  if (updates.description !== undefined) dbUpdates.description = updates.description || "";
+  if (updates.description !== undefined || updates.variants !== undefined) {
+    let baseDesc = updates.description;
+    let baseVariants = updates.variants;
+    if (baseDesc === undefined || baseVariants === undefined) {
+      const existing = await getMenuItemById(id);
+      if (baseDesc === undefined) baseDesc = existing?.description || "";
+      if (baseVariants === undefined) baseVariants = existing?.variants;
+    }
+    dbUpdates.description = encodeVariantsIntoDescription(baseDesc || "", baseVariants);
+  }
   if (updates.price !== undefined) dbUpdates.price = updates.price;
   if (updates.originalPrice !== undefined) dbUpdates.original_price = updates.originalPrice ?? null;
   if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId;

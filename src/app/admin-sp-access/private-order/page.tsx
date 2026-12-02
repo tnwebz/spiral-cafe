@@ -857,6 +857,57 @@ export default function PrivateOrderPage() {
                     </div>
 
                     {/* Price & Quantity Controls */}
+                    {item.variants && item.variants.length > 0 ? (
+                      <div className="pt-2 border-t border-black/5 mt-2 space-y-1.5">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#CA340A] block">
+                          Select Variety ({item.variants.length})
+                        </span>
+                        {item.variants.map((v) => {
+                          const vItem: DynamicMenuItem = {
+                            ...item,
+                            id: `${item.id}__var_${v.id}`,
+                            name: v.name,
+                            price: v.price,
+                          };
+                          const vQty = cart.get(vItem.id)?.quantity || 0;
+                          return (
+                            <div
+                              key={v.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-black/5"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold text-[#1a120c] truncate">{v.name}</p>
+                                <p className="text-[11px] font-extrabold text-[#CA340A]">₹{v.price}</p>
+                              </div>
+                              {vQty === 0 ? (
+                                <button
+                                  onClick={() => updateQuantity(vItem, 1)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#3A1710] text-white text-[11px] font-bold hover:bg-[#2C1710] cursor-pointer shrink-0"
+                                >
+                                  + Add
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-1.5 bg-white border border-black/10 rounded-lg p-0.5 shrink-0">
+                                  <button
+                                    onClick={() => updateQuantity(vItem, -1)}
+                                    className="w-5 h-5 rounded-md bg-zinc-100 text-zinc-700 flex items-center justify-center font-bold"
+                                  >
+                                    <Minus size={10} />
+                                  </button>
+                                  <span className="text-[11px] font-extrabold w-4 text-center">{vQty}</span>
+                                  <button
+                                    onClick={() => updateQuantity(vItem, 1)}
+                                    className="w-5 h-5 rounded-md bg-[#3A1710] text-white flex items-center justify-center font-bold"
+                                  >
+                                    <Plus size={10} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
                     <div className="flex items-center justify-between pt-2 border-t border-black/5 mt-2">
                       <span className="font-heading font-extrabold text-sm text-[#CA340A]">
                         ₹{item.price}
@@ -890,6 +941,7 @@ export default function PrivateOrderPage() {
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                 );
               })}

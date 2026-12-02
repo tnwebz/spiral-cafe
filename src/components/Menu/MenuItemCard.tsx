@@ -7,6 +7,7 @@ import { Star, Flame, ChefHat, Sparkles, Plus, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
 import { getOptimizedImageUrl, FALLBACK_FOOD_IMAGE } from "@/lib/storage";
+import type { MenuItemVariant } from "@/lib/supabase/types";
 
 export type BadgeType = "veg" | "non-veg" | "bestseller" | "chef-choice" | "new" | "spicy" | "popular";
 
@@ -22,6 +23,7 @@ export interface MenuItemCardProps {
   description?: string;
   index?: number;
   available?: boolean;
+  variants?: MenuItemVariant[];
 }
 
 export default function MenuItemCard({
@@ -36,6 +38,7 @@ export default function MenuItemCard({
   description,
   index = 0,
   available = true,
+  variants,
 }: MenuItemCardProps) {
   const calculatedOriginalPrice = originalPrice || Math.round(price * 1.35);
   const itemId = id || name.toLowerCase().replace(/\s+/g, "-");
@@ -181,6 +184,120 @@ export default function MenuItemCard({
         </div>
 
         {/* Pricing Line & Add to Cart / Quantity Controller */}
+        {variants && variants.length > 0 ? (
+          <div className="pt-2.5 border-t border-border/50 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                Select Variety ({variants.length})
+              </span>
+              <span className="text-xs font-extrabold text-primary">
+                From ₹{Math.min(...variants.map((v) => v.price))}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {variants.map((v) => {
+                const vId = `${itemId}__var_${v.id}`;
+                const vDineQty = getItemDineInQuantity(vId);
+                const vParcelQty = getItemParcelQuantity(vId);
+                return (
+                  <div
+                    key={v.id}
+                    className="flex items-center justify-between gap-2 p-2 rounded-2xl bg-[#FFF9F5] border border-[#ECDCD3]"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#2C1710] truncate">{v.name}</p>
+                      <p className="text-xs font-extrabold text-primary">₹{v.price}</p>
+                    </div>
+                    {isViewOnlyMenu ? (
+                      <span className="text-[10px] font-bold text-amber-800 px-2 py-0.5 bg-amber-50 rounded-full">
+                        Menu
+                      </span>
+                    ) : !available ? (
+                      <span className="text-[10px] font-bold text-zinc-500 px-2 py-0.5 bg-zinc-200 rounded-full">
+                        SOLD OUT
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {vDineQty === 0 ? (
+                          <button
+                            onClick={() =>
+                              addToCart({
+                                id: vId,
+                                name: v.name,
+                                price: v.price,
+                                image,
+                                description,
+                                isParcel: false,
+                              })
+                            }
+                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-primary text-cream hover:bg-primary-dark font-heading font-bold text-[11px] rounded-full shadow-2xs cursor-pointer"
+                          >
+                            <Plus size={11} strokeWidth={3} />
+                            <span>Add</span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1 bg-white border border-[#B73F1D]/40 rounded-full px-1 py-0.5 text-[11px]">
+                            <button
+                              onClick={() => decreaseQuantity(vId)}
+                              className="w-4 h-4 rounded-full bg-primary/10 text-primary hover:bg-primary hover:text-cream flex items-center justify-center font-bold cursor-pointer"
+                            >
+                              <Minus size={9} strokeWidth={3} />
+                            </button>
+                            <span className="font-heading font-bold text-[11px] text-[#4A2117] min-w-[12px] text-center">
+                              {vDineQty}
+                            </span>
+                            <button
+                              onClick={() => increaseQuantity(vId)}
+                              className="w-4 h-4 rounded-full bg-primary text-cream hover:bg-primary-dark flex items-center justify-center font-bold cursor-pointer"
+                            >
+                              <Plus size={9} strokeWidth={3} />
+                            </button>
+                          </div>
+                        )}
+
+                        {vParcelQty === 0 ? (
+                          <button
+                            onClick={() =>
+                              addToCart({
+                                id: vId,
+                                name: v.name,
+                                price: v.price,
+                                image,
+                                description,
+                                isParcel: true,
+                              })
+                            }
+                            className="inline-flex items-center px-2 py-1 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 font-heading font-bold text-[11px] rounded-full cursor-pointer"
+                          >
+                            🛍️
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-full px-1 py-0.5 text-[11px]">
+                            <button
+                              onClick={() => decreaseQuantity(`${vId}__parcel`)}
+                              className="w-4 h-4 rounded-full bg-amber-200/70 text-amber-900 flex items-center justify-center font-bold cursor-pointer"
+                            >
+                              <Minus size={9} strokeWidth={3} />
+                            </button>
+                            <span className="font-heading font-bold text-[11px] text-amber-950 min-w-[12px] text-center">
+                              {vParcelQty}
+                            </span>
+                            <button
+                              onClick={() => increaseQuantity(`${vId}__parcel`)}
+                              className="w-4 h-4 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold cursor-pointer"
+                            >
+                              <Plus size={9} strokeWidth={3} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
         <div className="flex items-center justify-between pt-2.5 border-t border-border/50 gap-2">
           <div className="flex items-baseline gap-1.5 shrink-0">
             <span className="font-sans font-extrabold text-xl sm:text-2xl text-primary">
@@ -289,6 +406,7 @@ export default function MenuItemCard({
             )}
           </div>
         </div>
+        )}
       </div>
     </motion.div>
   );
