@@ -30,6 +30,18 @@ interface MenuItem {
   variants?: Array<{ id: string; name: string; price: number }>;
 }
 
+function getDishOptions(dish: MenuItem): Array<{ id: string; itemId: string; name: string; price: number }> {
+  const vars = dish.variants || [];
+  if (vars.length === 0) return [];
+  const hasBase = vars.some((v) => v.name.trim().toLowerCase() === dish.name.trim().toLowerCase());
+  return hasBase
+    ? vars.map((v) => ({ id: v.id, itemId: `${dish.id}__var_${v.id}`, name: v.name, price: v.price }))
+    : [
+        { id: "__base__", itemId: dish.id, name: dish.name, price: dish.price },
+        ...vars.map((v) => ({ id: v.id, itemId: `${dish.id}__var_${v.id}`, name: v.name, price: v.price })),
+      ];
+}
+
 function getDishDiet(dish: { name?: string; dietType?: string }) {
   const nameLower = (dish.name || "").toLowerCase();
   if (nameLower.includes("non-veg") || nameLower.includes("non veg")) return "non-veg";
@@ -540,7 +552,8 @@ export default function AddProductToOrderModal({
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3">
               {filteredItems.map((dish) => {
-                const hasVariants = Boolean(dish.variants && dish.variants.length > 0);
+                const options = getDishOptions(dish);
+                const hasVariants = options.length > 0;
                 const qty = getQty(dish.id);
                 const isParcel = Boolean(itemParcelFlags[dish.id]);
                 const isAddingThis = addingId === dish.id;
@@ -569,7 +582,7 @@ export default function AddProductToOrderModal({
                       </div>
                       {hasVariants && (
                         <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#CA340A]/10 text-[#CA340A] text-[10px] font-extrabold uppercase tracking-wider">
-                          {dish.variants!.length} Varieties
+                          {options.length} Varieties
                         </span>
                       )}
                     </div>
@@ -578,7 +591,7 @@ export default function AddProductToOrderModal({
                       <div className="flex items-center justify-between">
                         <span className="font-heading font-black text-sm sm:text-base text-[#CA340A] tracking-tight">
                           {hasVariants
-                            ? `From ₹${Math.min(...dish.variants!.map((v) => v.price))}`
+                            ? `From ₹${Math.min(...options.map((o) => o.price))}`
                             : `₹${dish.price}`}
                         </span>
 
@@ -687,22 +700,22 @@ export default function AddProductToOrderModal({
             </div>
 
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {variantPickerDish.variants.map((v) => {
+              {getDishOptions(variantPickerDish).map((opt) => {
                 const vItem: MenuItem = {
                   ...variantPickerDish,
-                  id: `${variantPickerDish.id}__var_${v.id}`,
-                  name: v.name,
-                  price: v.price,
+                  id: opt.itemId,
+                  name: opt.name,
+                  price: opt.price,
                 };
                 const isAddingThis = addingId === vItem.id;
                 return (
                   <div
-                    key={v.id}
+                    key={opt.id}
                     className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#FFF9F5] border border-[#CA340A]/15"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#2C1710] truncate">{v.name}</p>
-                      <p className="text-xs font-extrabold text-[#CA340A]">₹{v.price}</p>
+                      <p className="text-sm font-bold text-[#2C1710] truncate">{opt.name}</p>
+                      <p className="text-xs font-extrabold text-[#CA340A]">₹{opt.price}</p>
                     </div>
                     <button
                       type="button"

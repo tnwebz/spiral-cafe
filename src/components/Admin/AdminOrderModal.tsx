@@ -33,6 +33,19 @@ interface MenuItem {
   variants?: Array<{ id: string; name: string; price: number }>;
 }
 
+function getDishOptions(dish: MenuItem): Array<{ id: string; itemId: string; name: string; price: number }> {
+  const vars = dish.variants || [];
+  if (vars.length === 0) return [];
+  const hasBase = vars.some((v) => v.name.trim().toLowerCase() === dish.name.trim().toLowerCase());
+  const list = hasBase
+    ? vars.map((v) => ({ id: v.id, itemId: `${dish.id}__var_${v.id}`, name: v.name, price: v.price }))
+    : [
+        { id: "__base__", itemId: dish.id, name: dish.name, price: dish.price },
+        ...vars.map((v) => ({ id: v.id, itemId: `${dish.id}__var_${v.id}`, name: v.name, price: v.price })),
+      ];
+  return list;
+}
+
 function getDishDiet(dish: { name?: string; dietType?: string }) {
   const nameLower = (dish.name || "").toLowerCase();
   if (nameLower.includes("non-veg") || nameLower.includes("non veg")) return "non-veg";
@@ -726,12 +739,13 @@ export default function AdminOrderModal({
             /* Products Grid (Warm Alabaster & Orange Palette, comfortable vertical height) */
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
               {filteredItems.map((dish) => {
-                const hasVariants = Boolean(dish.variants && dish.variants.length > 0);
+                const options = getDishOptions(dish);
+                const hasVariants = options.length > 0;
                 const dineInQty = hasVariants
-                  ? dish.variants!.reduce((sum, v) => sum + getDishDineInQty(`${dish.id}__var_${v.id}`), 0)
+                  ? options.reduce((sum, opt) => sum + getDishDineInQty(opt.itemId), 0)
                   : getDishDineInQty(dish.id);
                 const parcelQty = hasVariants
-                  ? dish.variants!.reduce((sum, v) => sum + getDishParcelQty(`${dish.id}__var_${v.id}`), 0)
+                  ? options.reduce((sum, opt) => sum + getDishParcelQty(opt.itemId), 0)
                   : getDishParcelQty(dish.id);
                 const totalInCart = dineInQty + parcelQty;
                 const diet = getDishDiet(dish);
@@ -776,7 +790,7 @@ export default function AdminOrderModal({
                       </div>
                       {hasVariants && (
                         <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#CA340A]/10 text-[#CA340A] text-[10px] font-extrabold uppercase tracking-wider">
-                          {dish.variants!.length} Varieties
+                          {options.length} Varieties
                         </span>
                       )}
                     </div>
@@ -785,7 +799,7 @@ export default function AdminOrderModal({
                     <div className="mt-3.5 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
                       <span className="font-heading font-black text-base sm:text-lg text-[#CA340A] tracking-tight shrink-0">
                         {hasVariants
-                          ? `From ₹${Math.min(...dish.variants!.map((v) => v.price))}`
+                          ? `From ₹${Math.min(...options.map((o) => o.price))}`
                           : `₹${dish.price}`}
                       </span>
 
@@ -1074,23 +1088,23 @@ export default function AdminOrderModal({
             </div>
 
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {variantPickerDish.variants.map((v) => {
+              {getDishOptions(variantPickerDish).map((opt) => {
                 const vItem: MenuItem = {
                   ...variantPickerDish,
-                  id: `${variantPickerDish.id}__var_${v.id}`,
-                  name: v.name,
-                  price: v.price,
+                  id: opt.itemId,
+                  name: opt.name,
+                  price: opt.price,
                 };
                 const vDine = getDishDineInQty(vItem.id);
                 const vParcel = getDishParcelQty(vItem.id);
                 return (
                   <div
-                    key={v.id}
+                    key={opt.id}
                     className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#FFF9F5] border border-[#CA340A]/15"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#2C1710] truncate">{v.name}</p>
-                      <p className="text-xs font-extrabold text-[#CA340A]">₹{v.price}</p>
+                      <p className="text-sm font-bold text-[#2C1710] truncate">{opt.name}</p>
+                      <p className="text-xs font-extrabold text-[#CA340A]">₹{opt.price}</p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button

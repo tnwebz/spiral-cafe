@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Star, Flame, ChefHat, Sparkles, Plus, Minus } from "lucide-react";
+import { Star, Flame, ChefHat, Sparkles, Plus, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
 import { getOptimizedImageUrl, FALLBACK_FOOD_IMAGE } from "@/lib/storage";
@@ -73,11 +73,29 @@ export default function MenuItemCard({
     getItemParcelQuantity,
     isViewOnlyMenu,
   } = useCart();
+  const [showVariantsModal, setShowVariantsModal] = useState(false);
+
+  const hasVariants = Boolean(variants && variants.length > 0);
+  const fullOptions = hasVariants
+    ? variants!.some((v) => v.name.trim().toLowerCase() === name.trim().toLowerCase())
+      ? variants!.map((v) => ({ id: v.id, cartId: `${itemId}__var_${v.id}`, name: v.name, price: v.price }))
+      : [
+          { id: "__base__", cartId: itemId, name, price },
+          ...variants!.map((v) => ({ id: v.id, cartId: `${itemId}__var_${v.id}`, name: v.name, price: v.price })),
+        ]
+    : [];
+
   const dineInQty = getItemDineInQuantity(itemId);
   const parcelQty = getItemParcelQuantity(itemId);
-  const totalQty = dineInQty + parcelQty;
+  const totalVariantsInCart = hasVariants
+    ? fullOptions.reduce(
+        (sum, opt) => sum + getItemDineInQuantity(opt.cartId) + getItemParcelQuantity(opt.cartId),
+        0
+      )
+    : dineInQty + parcelQty;
 
   return (
+    <>
     <motion.div
       initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
@@ -184,118 +202,43 @@ export default function MenuItemCard({
         </div>
 
         {/* Pricing Line & Add to Cart / Quantity Controller */}
-        {variants && variants.length > 0 ? (
-          <div className="pt-2.5 border-t border-border/50 space-y-2">
-            <div className="flex items-center justify-between">
+        {hasVariants ? (
+          <div className="flex items-center justify-between pt-2.5 border-t border-border/50 gap-2">
+            <div className="flex flex-col shrink-0">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
-                Select Variety ({variants.length})
+                {fullOptions.length} Varieties
               </span>
-              <span className="text-xs font-extrabold text-primary">
-                From ₹{Math.min(...variants.map((v) => v.price))}
+              <span className="font-sans font-extrabold text-lg sm:text-xl text-primary leading-tight">
+                From ₹{Math.min(...fullOptions.map((o) => o.price))}
               </span>
             </div>
-            <div className="space-y-1.5">
-              {variants.map((v) => {
-                const vId = `${itemId}__var_${v.id}`;
-                const vDineQty = getItemDineInQuantity(vId);
-                const vParcelQty = getItemParcelQuantity(vId);
-                return (
-                  <div
-                    key={v.id}
-                    className="flex items-center justify-between gap-2 p-2 rounded-2xl bg-[#FFF9F5] border border-[#ECDCD3]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#2C1710] truncate">{v.name}</p>
-                      <p className="text-xs font-extrabold text-primary">₹{v.price}</p>
-                    </div>
-                    {isViewOnlyMenu ? (
-                      <span className="text-[10px] font-bold text-amber-800 px-2 py-0.5 bg-amber-50 rounded-full">
-                        Menu
-                      </span>
-                    ) : !available ? (
-                      <span className="text-[10px] font-bold text-zinc-500 px-2 py-0.5 bg-zinc-200 rounded-full">
-                        SOLD OUT
-                      </span>
-                    ) : (
-                      <div className="flex items-center gap-1 shrink-0">
-                        {vDineQty === 0 ? (
-                          <button
-                            onClick={() =>
-                              addToCart({
-                                id: vId,
-                                name: v.name,
-                                price: v.price,
-                                image,
-                                description,
-                                isParcel: false,
-                              })
-                            }
-                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-primary text-cream hover:bg-primary-dark font-heading font-bold text-[11px] rounded-full shadow-2xs cursor-pointer"
-                          >
-                            <Plus size={11} strokeWidth={3} />
-                            <span>Add</span>
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 bg-white border border-[#B73F1D]/40 rounded-full px-1 py-0.5 text-[11px]">
-                            <button
-                              onClick={() => decreaseQuantity(vId)}
-                              className="w-4 h-4 rounded-full bg-primary/10 text-primary hover:bg-primary hover:text-cream flex items-center justify-center font-bold cursor-pointer"
-                            >
-                              <Minus size={9} strokeWidth={3} />
-                            </button>
-                            <span className="font-heading font-bold text-[11px] text-[#4A2117] min-w-[12px] text-center">
-                              {vDineQty}
-                            </span>
-                            <button
-                              onClick={() => increaseQuantity(vId)}
-                              className="w-4 h-4 rounded-full bg-primary text-cream hover:bg-primary-dark flex items-center justify-center font-bold cursor-pointer"
-                            >
-                              <Plus size={9} strokeWidth={3} />
-                            </button>
-                          </div>
-                        )}
 
-                        {vParcelQty === 0 ? (
-                          <button
-                            onClick={() =>
-                              addToCart({
-                                id: vId,
-                                name: v.name,
-                                price: v.price,
-                                image,
-                                description,
-                                isParcel: true,
-                              })
-                            }
-                            className="inline-flex items-center px-2 py-1 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 font-heading font-bold text-[11px] rounded-full cursor-pointer"
-                          >
-                            🛍️
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-full px-1 py-0.5 text-[11px]">
-                            <button
-                              onClick={() => decreaseQuantity(`${vId}__parcel`)}
-                              className="w-4 h-4 rounded-full bg-amber-200/70 text-amber-900 flex items-center justify-center font-bold cursor-pointer"
-                            >
-                              <Minus size={9} strokeWidth={3} />
-                            </button>
-                            <span className="font-heading font-bold text-[11px] text-amber-950 min-w-[12px] text-center">
-                              {vParcelQty}
-                            </span>
-                            <button
-                              onClick={() => increaseQuantity(`${vId}__parcel`)}
-                              className="w-4 h-4 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold cursor-pointer"
-                            >
-                              <Plus size={9} strokeWidth={3} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            {isViewOnlyMenu ? (
+              <button
+                type="button"
+                onClick={() => setShowVariantsModal(true)}
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-[#2C1710] hover:bg-black text-white font-heading font-bold text-xs rounded-full shadow-2xs transition-all cursor-pointer"
+              >
+                <span>Show</span>
+              </button>
+            ) : !available ? (
+              <span className="inline-block px-3 py-1.5 bg-zinc-200 text-zinc-600 font-heading font-extrabold text-[11px] rounded-full uppercase tracking-wider cursor-not-allowed">
+                SOLD OUT
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowVariantsModal(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-primary text-cream hover:bg-primary-dark font-heading font-bold text-xs rounded-full shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"
+              >
+                <span>Show</span>
+                {totalVariantsInCart > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white text-primary text-[10px] font-black leading-none">
+                    {totalVariantsInCart}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         ) : (
         <div className="flex items-center justify-between pt-2.5 border-t border-border/50 gap-2">
@@ -409,5 +352,146 @@ export default function MenuItemCard({
         )}
       </div>
     </motion.div>
+
+    {/* CUSTOMER VARIETY PICKER MODAL */}
+    {showVariantsModal && hasVariants && (
+      <div
+        className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        onClick={() => setShowVariantsModal(false)}
+      >
+        <div
+          className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#CA340A]/20 space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+            <div>
+              <h3 className="font-heading font-extrabold text-base text-[#2C1710]">
+                {name}
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Choose a variety to add to cart
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowVariantsModal(false)}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            {fullOptions.map((opt) => {
+              const vDineQty = getItemDineInQuantity(opt.cartId);
+              const vParcelQty = getItemParcelQuantity(opt.cartId);
+              return (
+                <div
+                  key={opt.id}
+                  className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#FFF9F5] border border-[#ECDCD3]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#2C1710] truncate">{opt.name}</p>
+                    <p className="text-xs font-extrabold text-primary">₹{opt.price}</p>
+                  </div>
+
+                  {isViewOnlyMenu ? (
+                    <span className="text-[10px] font-bold text-amber-800 px-2.5 py-1 bg-amber-50 rounded-full">
+                      Digital Menu
+                    </span>
+                  ) : !available ? (
+                    <span className="text-[10px] font-bold text-zinc-500 px-2.5 py-1 bg-zinc-200 rounded-full">
+                      SOLD OUT
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {vDineQty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addToCart({
+                              id: opt.cartId,
+                              name: opt.name,
+                              price: opt.price,
+                              image,
+                              description,
+                              isParcel: false,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary text-cream hover:bg-primary-dark font-heading font-bold text-xs rounded-full shadow-2xs cursor-pointer"
+                        >
+                          <Plus size={12} strokeWidth={3} />
+                          <span>Add</span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1 bg-white border border-[#B73F1D]/40 rounded-full px-1.5 py-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => decreaseQuantity(opt.cartId)}
+                            className="w-5 h-5 rounded-full bg-primary/10 text-primary hover:bg-primary hover:text-cream flex items-center justify-center font-bold cursor-pointer"
+                          >
+                            <Minus size={10} strokeWidth={3} />
+                          </button>
+                          <span className="font-heading font-bold text-xs text-[#4A2117] min-w-[14px] text-center">
+                            {vDineQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => increaseQuantity(opt.cartId)}
+                            className="w-5 h-5 rounded-full bg-primary text-cream hover:bg-primary-dark flex items-center justify-center font-bold cursor-pointer"
+                          >
+                            <Plus size={10} strokeWidth={3} />
+                          </button>
+                        </div>
+                      )}
+
+                      {vParcelQty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addToCart({
+                              id: opt.cartId,
+                              name: opt.name,
+                              price: opt.price,
+                              image,
+                              description,
+                              isParcel: true,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 font-heading font-bold text-xs rounded-full cursor-pointer"
+                        >
+                          <span>🛍️ Parcel</span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-full px-1.5 py-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => decreaseQuantity(`${opt.cartId}__parcel`)}
+                            className="w-5 h-5 rounded-full bg-amber-200/70 text-amber-900 flex items-center justify-center font-bold cursor-pointer"
+                          >
+                            <Minus size={10} strokeWidth={3} />
+                          </button>
+                          <span className="font-heading font-bold text-xs text-amber-950 min-w-[14px] text-center">
+                            {vParcelQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => increaseQuantity(`${opt.cartId}__parcel`)}
+                            className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold cursor-pointer"
+                          >
+                            <Plus size={10} strokeWidth={3} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

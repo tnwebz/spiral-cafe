@@ -857,27 +857,35 @@ export default function PrivateOrderPage() {
                     </div>
 
                     {/* Price & Quantity Controls */}
-                    {item.variants && item.variants.length > 0 ? (
+                    {item.variants && item.variants.length > 0 ? (() => {
+                      const hasBase = item.variants.some((v) => v.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+                      const fullOpts = hasBase
+                        ? item.variants.map((v) => ({ id: v.id, itemId: `${item.id}__var_${v.id}`, name: v.name, price: v.price }))
+                        : [
+                            { id: "__base__", itemId: item.id, name: item.name, price: item.price },
+                            ...item.variants.map((v) => ({ id: v.id, itemId: `${item.id}__var_${v.id}`, name: v.name, price: v.price })),
+                          ];
+                      return (
                       <div className="pt-2 border-t border-black/5 mt-2 space-y-1.5">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#CA340A] block">
-                          Select Variety ({item.variants.length})
+                          Select Variety ({fullOpts.length})
                         </span>
-                        {item.variants.map((v) => {
+                        {fullOpts.map((opt) => {
                           const vItem: DynamicMenuItem = {
                             ...item,
-                            id: `${item.id}__var_${v.id}`,
-                            name: v.name,
-                            price: v.price,
+                            id: opt.itemId,
+                            name: opt.name,
+                            price: opt.price,
                           };
                           const vQty = cart.get(vItem.id)?.quantity || 0;
                           return (
                             <div
-                              key={v.id}
+                              key={opt.id}
                               className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-black/5"
                             >
                               <div className="min-w-0">
-                                <p className="text-[11px] font-bold text-[#1a120c] truncate">{v.name}</p>
-                                <p className="text-[11px] font-extrabold text-[#CA340A]">₹{v.price}</p>
+                                <p className="text-[11px] font-bold text-[#1a120c] truncate">{opt.name}</p>
+                                <p className="text-[11px] font-extrabold text-[#CA340A]">₹{opt.price}</p>
                               </div>
                               {vQty === 0 ? (
                                 <button
@@ -907,7 +915,8 @@ export default function PrivateOrderPage() {
                           );
                         })}
                       </div>
-                    ) : (
+                      );
+                    })() : (
                     <div className="flex items-center justify-between pt-2 border-t border-black/5 mt-2">
                       <span className="font-heading font-extrabold text-sm text-[#CA340A]">
                         ₹{item.price}
