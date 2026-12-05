@@ -634,7 +634,36 @@ export async function updateInventoryIngredient(
 
 export async function archiveInventoryIngredient(id: string): Promise<boolean> {
   const updated = await updateInventoryIngredient(id, { is_active: false });
-  return !!updated;
+  if (!updated) return false;
+
+  // Remove the archived ingredient from any unfinalized (DRAFT/COUNTING) daily registers
+  // while preserving historical FINALIZED registers intact.
+  if (await isSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data: openDays } = await admin
+      .from("inventory_days")
+      .select("id")
+      .neq("status", "FINALIZED");
+    const openDayIds = (openDays || []).map((d: any) => d.id);
+    if (openDayIds.length > 0) {
+      await admin
+        .from("inventory_day_items")
+        .delete()
+        .eq("ingredient_id", id)
+        .in("inventory_day_id", openDayIds);
+    }
+  } else {
+    const store = readLocalStore();
+    const finalizedIds = new Set(
+      store.days.filter((d) => d.status === "FINALIZED").map((d) => d.id)
+    );
+    store.dayItems = store.dayItems.filter(
+      (di) => !(di.ingredient_id === id && !finalizedIds.has(di.inventory_day_id))
+    );
+    writeLocalStore(store);
+  }
+
+  return true;
 }
 
 // ---------------------------------------------------------
@@ -1030,7 +1059,10 @@ export async function getOrCreateDayRegister(
         .from("inventory_day_items")
         .select("*")
         .eq("inventory_day_id", day.id);
-      items = ((existingItems || []) as InventoryDayItem[]).map((it) => ({
+      const activeIngIds = new Set(ingredients.map((ing) => ing.id));
+      items = ((existingItems || []) as InventoryDayItem[])
+        .filter((it) => day.status === "FINALIZED" || activeIngIds.has(it.ingredient_id))
+        .map((it) => ({
         ...it,
         opening_qty: Number(it.opening_qty) || 0,
         purchased_qty: Number(it.purchased_qty) || 0,
@@ -1264,7 +1296,12 @@ export async function getOrCreateDayRegister(
   let items: InventoryDayItem[] = [];
 
   if (day) {
-    items = store.dayItems.filter((di) => di.inventory_day_id === day!.id);
+    const activeIngIds = new Set(ingredients.map((ing) => ing.id));
+    items = store.dayItems.filter(
+      (di) =>
+        di.inventory_day_id === day!.id &&
+        (day!.status === "FINALIZED" || activeIngIds.has(di.ingredient_id))
+    );
     const existingIngIds = new Set(items.map((i) => i.ingredient_id));
     const missing = ingredients.filter((ing) => !existingIngIds.has(ing.id));
 

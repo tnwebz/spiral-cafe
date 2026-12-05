@@ -412,13 +412,33 @@ export async function deletePreparationItem(
       .update({ is_active: false, updated_at: now })
       .eq("id", id);
     if (error) throw new Error(error.message);
+
+    // Also remove from any open DRAFT preparation registers while preserving CLOSED/CORRECTED history
+    const { data: draftRegs } = await admin
+      .from("preparation_registers")
+      .select("id")
+      .eq("status", "DRAFT");
+    const draftIds = (draftRegs || []).map((r: any) => r.id);
+    if (draftIds.length > 0) {
+      await admin
+        .from("preparation_register_entries")
+        .delete()
+        .eq("item_id", id)
+        .in("register_id", draftIds);
+    }
   } else {
     const store = readPrepStore();
     const idx = store.items.findIndex((i) => i.id === id);
     if (idx !== -1) {
       store.items[idx] = { ...store.items[idx], is_active: false, updated_at: now };
-      writePrepStore(store);
     }
+    const draftRegIds = new Set(
+      store.registers.filter((r) => r.status === "DRAFT").map((r) => r.id)
+    );
+    store.entries = store.entries.filter(
+      (e) => !(e.item_id === id && draftRegIds.has(e.register_id))
+    );
+    writePrepStore(store);
   }
 
   await logPreparationAudit({
