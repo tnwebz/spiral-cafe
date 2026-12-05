@@ -1324,7 +1324,7 @@ export default function AdminInventoryPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-zinc-100">
-                          {group.items.map((item) => {
+                          {group.items.map((item, idx) => {
                             const draft = draftChanges[item.id] || {};
                             const opening = draft.opening_qty !== undefined ? draft.opening_qty : item.opening_qty;
                             const purchased =
@@ -1347,7 +1347,7 @@ export default function AdminInventoryPage() {
                               >
                                 {/* Item Number */}
                                 <td className="py-3 px-4 text-center text-zinc-400 font-mono text-[11px]">
-                                  {item.ingredient_number}
+                                  {idx + 1}
                                 </td>
 
                                 {/* Ingredient Name & Unit Badge ONLY (Clean column) */}
@@ -1884,7 +1884,7 @@ export default function AdminInventoryPage() {
                         current_stock: i.closing_actual_qty ?? i.opening_qty,
                         stock_value: i.closing_stock_value ?? 0,
                         batches: i.closing_batches || i.available_batches || [],
-                      }))).map((ing) => {
+                      }))).map((ing, idx) => {
                         const cat = categories.find((c) => c.id === ing.category_id);
                         const dayItem = items.find((i) => i.ingredient_id === ing.id);
                         const currentStock = dayItem
@@ -1902,7 +1902,7 @@ export default function AdminInventoryPage() {
                         return (
                           <tr key={ing.id} className="hover:bg-zinc-50">
                             <td className="py-3 px-4 text-center font-mono text-zinc-400">
-                              {ing.item_number}
+                              {idx + 1}
                             </td>
                             <td className="py-3 px-4 font-bold text-zinc-900">{ing.name}</td>
                             <td className="py-3 px-4">
