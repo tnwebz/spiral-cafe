@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ALL_PREPARATION_UNITS,
   PreparationAuditLog,
   PreparationCategory,
   PreparationItem,
@@ -680,9 +681,17 @@ export default function PreparationModule({
           <tbody className="divide-y divide-zinc-100">
             {rows.map((row, idx) => {
               const itemDef = itemsMap.get(row.item_id);
-              const allowedUnits = itemDef?.allowed_units?.length
+              const baseUnits = itemDef?.allowed_units?.length
                 ? itemDef.allowed_units
                 : [row.unit];
+              const allowedUnits = Array.from(
+                new Set<PreparationUnit>([
+                  ...baseUnits,
+                  ...ALL_PREPARATION_UNITS.map((u) => u.value),
+                ])
+              );
+              const unitLabel = (u: PreparationUnit) =>
+                ALL_PREPARATION_UNITS.find((x) => x.value === u)?.label || u;
               const complete = isEntryComplete(row);
               const isNegative = row.closing_qty !== null && row.closing_qty < 0;
 
@@ -721,7 +730,7 @@ export default function PreparationModule({
 
                   {/* 3. Unit */}
                   <td className="py-2.5 px-2 text-center">
-                    {allowedUnits.length > 1 && canEdit ? (
+                    {canEdit ? (
                       <select
                         value={row.unit}
                         onChange={(e) =>
@@ -731,13 +740,13 @@ export default function PreparationModule({
                       >
                         {allowedUnits.map((u) => (
                           <option key={u} value={u}>
-                            {u}
+                            {unitLabel(u)}
                           </option>
                         ))}
                       </select>
                     ) : (
                       <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[11px] font-semibold">
-                        {row.unit}
+                        {unitLabel(row.unit)}
                       </span>
                     )}
                   </td>
@@ -1933,18 +1942,18 @@ export default function PreparationModule({
                   }
                   className="w-full px-3 py-1.5 rounded-xl border border-zinc-200"
                 >
-                  <option value="g">g</option>
-                  <option value="kg">kg</option>
-                  <option value="pcs">pcs</option>
-                  <option value="portions">portions</option>
-                  <option value="ml">ml</option>
+                  {ALL_PREPARATION_UNITS.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div className="col-span-2">
                 <label className="font-bold block mb-1">Permitted Units</label>
                 <div className="flex gap-2 flex-wrap">
-                  {(["g", "kg", "pcs", "portions", "ml"] as PreparationUnit[]).map((u) => {
+                  {ALL_PREPARATION_UNITS.map(({ value: u, label }) => {
                     const checked = masterForm.allowed_units.includes(u);
                     return (
                       <label
@@ -1963,7 +1972,7 @@ export default function PreparationModule({
                             }));
                           }}
                         />
-                        <span className="font-mono">{u}</span>
+                        <span className="font-mono">{label}</span>
                       </label>
                     );
                   })}

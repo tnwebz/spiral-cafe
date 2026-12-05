@@ -10,6 +10,7 @@ import {
   PreparationAuditLog,
   PreparationUnit,
   PreparationConflictItem,
+  ALL_PREPARATION_UNITS,
   DEFAULT_PREPARATION_CATEGORIES,
   DEFAULT_PREPARATION_ITEMS,
   calculatePrepClosing,
@@ -1126,10 +1127,9 @@ export async function savePreparationDraft(
         : existing.wastage_qty;
 
     if (patch.unit && patch.unit !== existing.unit) {
-      if (itemDef && !itemDef.allowed_units.includes(patch.unit)) {
-        throw new Error(
-          `Unit "${patch.unit}" is not permitted for "${existing.item_name}". Allowed: ${itemDef.allowed_units.join(", ")}.`
-        );
+      const validUnits = ALL_PREPARATION_UNITS.map((u) => u.value);
+      if (!validUnits.includes(patch.unit)) {
+        throw new Error(`Unsupported unit "${patch.unit}".`);
       }
 
       const hasExistingBalance =

@@ -1,4 +1,14 @@
-export type PreparationUnit = "g" | "kg" | "pcs" | "portions" | "ml";
+export type PreparationUnit = "g" | "kg" | "pcs" | "portions" | "ml" | "liter" | "pack";
+
+export const ALL_PREPARATION_UNITS: { value: PreparationUnit; label: string }[] = [
+  { value: "g", label: "g" },
+  { value: "kg", label: "kg" },
+  { value: "pcs", label: "piece" },
+  { value: "portions", label: "portions" },
+  { value: "ml", label: "ml" },
+  { value: "liter", label: "liter" },
+  { value: "pack", label: "pack" },
+];
 
 export type PreparationRegisterStatus = "DRAFT" | "CLOSED" | "CORRECTED";
 
@@ -163,13 +173,19 @@ export function isWeightUnit(unit: PreparationUnit): boolean {
   return unit === "g" || unit === "kg";
 }
 
+export function isVolumeUnit(unit: PreparationUnit): boolean {
+  return unit === "ml" || unit === "liter";
+}
+
 export function getBaseUnit(unit: PreparationUnit): PreparationUnit {
-  return isWeightUnit(unit) ? "g" : unit;
+  if (isWeightUnit(unit)) return "g";
+  if (isVolumeUnit(unit)) return "ml";
+  return unit;
 }
 
 /**
- * Checks if two units can be converted either via standard weight (g <-> kg)
- * or via an explicit item-specific conversion factor.
+ * Checks if two units can be converted either via standard weight (g <-> kg),
+ * standard volume (ml <-> liter), or via an explicit item-specific conversion factor.
  */
 export function canConvertPrepUnit(
   fromUnit: PreparationUnit,
@@ -178,6 +194,7 @@ export function canConvertPrepUnit(
 ): boolean {
   if (fromUnit === toUnit) return true;
   if (isWeightUnit(fromUnit) && isWeightUnit(toUnit)) return true;
+  if (isVolumeUnit(fromUnit) && isVolumeUnit(toUnit)) return true;
 
   if (
     item?.conversion_factor &&
@@ -212,6 +229,12 @@ export function convertPrepQty(
     return roundPrepQty(qty * 1000);
   }
   if (fromUnit === "g" && toUnit === "kg") {
+    return roundPrepQty(qty / 1000);
+  }
+  if (fromUnit === "liter" && toUnit === "ml") {
+    return roundPrepQty(qty * 1000);
+  }
+  if (fromUnit === "ml" && toUnit === "liter") {
     return roundPrepQty(qty / 1000);
   }
 
