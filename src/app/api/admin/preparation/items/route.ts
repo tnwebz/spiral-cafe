@@ -6,6 +6,7 @@ import {
   getPreparationItems,
   createPreparationItem,
   updatePreparationItem,
+  deletePreparationItem,
 } from "@/lib/preparation";
 
 export const dynamic = "force-dynamic";
@@ -129,6 +130,39 @@ export async function PUT(req: NextRequest) {
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || "Failed to update preparation item" },
+      { status: 400 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const session = await verifyAdminSession(req);
+  if (!session.authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const perms = getPreparationPermissions(session.role);
+  if (!perms.canManageItems) {
+    return NextResponse.json(
+      { success: false, error: "Forbidden: Admin privileges required to delete preparation items." },
+      { status: 403 }
+    );
+  }
+
+  try {
+    const url = new URL(req.url);
+    const id = url.searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ success: false, error: "id parameter is required" }, { status: 400 });
+    }
+    await deletePreparationItem(id, {
+      name: session.user || "Admin",
+      role: session.role || "ADMIN",
+    });
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err.message || "Failed to delete preparation item" },
       { status: 400 }
     );
   }

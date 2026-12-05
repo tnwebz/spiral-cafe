@@ -225,9 +225,40 @@ export default function AdminInventoryPage() {
   const [ingredients, setIngredients] = useState<InventoryIngredient[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
 
-  // Filter States for Daily Register
+  // Filter States for Daily Register & Master Catalog
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("ALL");
+  const [selectedMasterCategoryId, setSelectedMasterCategoryId] = useState<string>("");
+  const [deleteIngredientTarget, setDeleteIngredientTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingIngredient, setDeletingIngredient] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const handleConfirmDeleteIngredient = async () => {
+    if (!deleteIngredientTarget) return;
+    setDeletingIngredient(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(
+        `/api/admin/inventory/ingredients?id=${encodeURIComponent(deleteIngredientTarget.id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete product");
+      }
+      const deletedName = deleteIngredientTarget.name;
+      setDeleteIngredientTarget(null);
+      setSaveSuccessMessage(`Product "${deletedName}" deleted from inventory.`);
+      await fetchDayData(selectedDate);
+    } catch (err: any) {
+      setDeleteIngredientTarget(null);
+      setErrorMessage(err.message || "Failed to delete product");
+    } finally {
+      setDeletingIngredient(false);
+    }
+  };
 
   // Local draft changes for daily register (maps itemId -> partial changes)
   const [draftChanges, setDraftChanges] = useState<
@@ -1543,18 +1574,35 @@ export default function AdminInventoryPage() {
                                   )}
                                 </td>
 
-                                {/* Counted Status */}
+                                {/* Counted Status & Delete */}
                                 <td className="py-3 px-4 text-center">
-                                  {clientFifo.isCounted ? (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                                      <CheckCircle2 size={13} />
-                                      Done
-                                    </span>
-                                  ) : (
-                                    <span className="text-[11px] font-medium text-amber-600">
-                                      Pending
-                                    </span>
-                                  )}
+                                  <div className="flex items-center justify-center gap-2">
+                                    {clientFifo.isCounted ? (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                                        <CheckCircle2 size={13} />
+                                        Done
+                                      </span>
+                                    ) : (
+                                      <span className="text-[11px] font-medium text-amber-600">
+                                        Pending
+                                      </span>
+                                    )}
+                                    {!isFinalized && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDeleteIngredientTarget({
+                                            id: item.ingredient_id,
+                                            name: item.ingredient_name,
+                                          })
+                                        }
+                                        title={`Delete ${item.ingredient_name}`}
+                                        className="p-1 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition cursor-pointer"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -1803,20 +1851,44 @@ export default function AdminInventoryPage() {
                   const activeIngs = (ingredients.length > 0 ? ingredients : items).filter(
                     (i: any) => (i.category_id === cat.id || i.category === cat.id) && (i.is_active ?? true)
                   );
+                  const isSelected = selectedMasterCategoryId === cat.id;
 
                   return (
                     <div
                       key={cat.id}
-                      className="bg-white rounded-2xl p-4 border border-zinc-200/80 shadow-xs flex flex-col justify-between"
+                      onClick={() => {
+                        setSelectedMasterCategoryId((prev) => (prev === cat.id ? "" : cat.id));
+                        document
+                          .getElementById("master-ingredients-catalog")
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className={`rounded-2xl p-4 border shadow-xs flex flex-col justify-between cursor-pointer transition ${
+                        isSelected
+                          ? "bg-[#FFF9F5] border-[#CA340A] ring-2 ring-[#CA340A]/20"
+                          : "bg-white border-zinc-200/80 hover:border-[#CA340A]/40"
+                      }`}
                     >
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <span className="w-8 h-8 rounded-xl bg-[#FAF9F5] border border-zinc-200 text-[#2C1710] font-black text-xs flex items-center justify-center">
+                          <span
+                            className={`w-8 h-8 rounded-xl border font-black text-xs flex items-center justify-center ${
+                              isSelected
+                                ? "bg-[#CA340A] border-[#CA340A] text-white"
+                                : "bg-[#FAF9F5] border-zinc-200 text-[#2C1710]"
+                            }`}
+                          >
                             {cat.code}
                           </span>
-                          <span className="text-[10px] font-mono font-bold text-zinc-400 bg-zinc-50 px-2 py-0.5 rounded border border-zinc-100">
-                            Order #{cat.display_order}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {isSelected && (
+                              <span className="text-[10px] font-bold text-[#CA340A] bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
+                                Selected
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono font-bold text-zinc-400 bg-zinc-50 px-2 py-0.5 rounded border border-zinc-100">
+                              Order #{cat.display_order}
+                            </span>
+                          </div>
                         </div>
                         <h3 className="font-bold text-zinc-950 text-sm">{cat.name}</h3>
                         <p className="text-xs text-zinc-400 mt-1">
@@ -1827,7 +1899,10 @@ export default function AdminInventoryPage() {
                       <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => handleOpenEditCategory(cat)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditCategory(cat);
+                          }}
                           className="px-2.5 py-1 rounded-lg text-xs font-bold text-zinc-700 hover:bg-zinc-100 transition flex items-center gap-1 cursor-pointer"
                         >
                           <Edit2 size={12} />
@@ -1835,7 +1910,10 @@ export default function AdminInventoryPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleArchiveCategory(cat)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleArchiveCategory(cat);
+                          }}
                           className="px-2.5 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 transition flex items-center gap-1 cursor-pointer"
                         >
                           <Archive size={12} />
@@ -1849,18 +1927,34 @@ export default function AdminInventoryPage() {
             </div>
 
             {/* SECTION 2: INGREDIENTS MASTER */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
+            <div id="master-ingredients-catalog" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-zinc-900">Ingredients Catalog</h2>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-base font-bold text-zinc-900">Ingredients Catalog</h2>
+                    {selectedMasterCategoryId && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMasterCategoryId("")}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 text-[#CA340A] border border-orange-200 text-xs font-bold hover:bg-orange-100 cursor-pointer"
+                      >
+                        <span>
+                          Filtered:{" "}
+                          {categories.find((c) => c.id === selectedMasterCategoryId)?.name ||
+                            selectedMasterCategoryId}
+                        </span>
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
                   <p className="text-xs text-zinc-500">
-                    Master list of standard ingredients. Click &quot;Edit&quot; to change category, update baseline purchase prices, or modify thresholds.
+                    Click any category card above to filter its products, or click &quot;Edit&quot; to change category, prices, or thresholds.
                   </p>
                 </div>
 
                 <button
                   onClick={() => setShowAddIngredientModal(true)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#CA340A] text-white text-xs font-bold hover:bg-[#b02d08] transition shadow-xs cursor-pointer"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#CA340A] text-white text-xs font-bold hover:bg-[#b02d08] transition shadow-xs cursor-pointer self-start sm:self-auto"
                 >
                   <Plus size={16} />
                   <span>+ Add Ingredient</span>
@@ -1898,7 +1992,9 @@ export default function AdminInventoryPage() {
                         current_stock: i.closing_actual_qty ?? i.opening_qty,
                         stock_value: i.closing_stock_value ?? 0,
                         batches: i.closing_batches || i.available_batches || [],
-                      }))).map((ing, idx) => {
+                      })))
+                        .filter((ing) => !selectedMasterCategoryId || ing.category_id === selectedMasterCategoryId)
+                        .map((ing, idx) => {
                         const cat = categories.find((c) => c.id === ing.category_id);
                         const dayItem = items.find((i) => i.ingredient_id === ing.id);
                         const currentStock = dayItem
@@ -1965,6 +2061,17 @@ export default function AdminInventoryPage() {
                                   title="View purchase history"
                                 >
                                   Price History
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteIngredientTarget({ id: ing.id, name: ing.name })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition inline-flex items-center gap-1 cursor-pointer"
+                                  title="Delete ingredient"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>Delete</span>
                                 </button>
                               </div>
                             </td>
@@ -2942,6 +3049,40 @@ export default function AdminInventoryPage() {
                   className="px-4 py-2 rounded-xl text-xs font-bold text-zinc-600 hover:bg-zinc-100 transition cursor-pointer"
                 >
                   Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: DELETE PRODUCT CONFIRMATION (DAILY REGISTER & MASTER CATALOG) */}
+        {deleteIngredientTarget && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-200 space-y-4">
+              <div className="flex items-center gap-2.5 text-red-700">
+                <AlertTriangle size={22} />
+                <h3 className="text-base font-extrabold">Delete Product?</h3>
+              </div>
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Are you sure you want to delete{" "}
+                <strong className="text-zinc-900">&ldquo;{deleteIngredientTarget.name}&rdquo;</strong>{" "}
+                from the Daily Register and Master Catalog? Historical finalized records remain intact.
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteIngredientTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteIngredient}
+                  disabled={deletingIngredient}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {deletingIngredient ? "Deleting..." : "Confirm Delete"}
                 </button>
               </div>
             </div>

@@ -241,6 +241,196 @@ export async function getPreparationCategories(): Promise<PreparationCategory[]>
     .sort((a, b) => a.display_order - b.display_order);
 }
 
+export async function createPreparationCategory(
+  input: { code?: string; name: string; display_order?: number },
+  actor: { name: string; role: string }
+): Promise<PreparationCategory> {
+  const cleanName = input.name.trim();
+  if (!cleanName) throw new Error("Category name is required");
+
+  const existingCats = await getPreparationCategories();
+  if (existingCats.some((c) => c.name.trim().toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`Preparation category "${cleanName}" already exists.`);
+  }
+
+  const nextOrder =
+    input.display_order ?? existingCats.reduce((m, c) => Math.max(m, c.display_order), 0) + 1;
+  const cleanCode =
+    (input.code || String.fromCharCode(65 + existingCats.length)).trim().toUpperCase();
+
+  const now = new Date().toISOString();
+  const newCat: PreparationCategory = {
+    id: makeId("prep_cat"),
+    code: cleanCode,
+    name: cleanName,
+    display_order: nextOrder,
+    is_active: true,
+    created_at: now,
+    updated_at: now,
+  };
+
+  if (await isPrepSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data, error } = await admin
+      .from("preparation_categories")
+      .insert(newCat)
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    await logPreparationAudit({
+      action: "MASTER_CATEGORY_CREATED",
+      actor_name: actor.name,
+      actor_role: actor.role,
+      payload: { category: data },
+    });
+    return data as PreparationCategory;
+  }
+
+  const store = readPrepStore();
+  store.categories.push(newCat);
+  writePrepStore(store);
+
+  await logPreparationAudit({
+    action: "MASTER_CATEGORY_CREATED",
+    actor_name: actor.name,
+    actor_role: actor.role,
+    payload: { category: newCat },
+  });
+
+  return newCat;
+}
+
+export async function updatePreparationCategory(
+  id: string,
+  patch: Partial<{ code: string; name: string; display_order: number; is_active: boolean }>,
+  actor: { name: string; role: string }
+): Promise<PreparationCategory> {
+  const existingCats = await getPreparationCategories();
+  const existing = existingCats.find((c) => c.id === id);
+  if (!existing) throw new Error("Preparation category not found");
+
+  const updated: PreparationCategory = {
+    ...existing,
+    ...patch,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    code: patch.code !== undefined ? patch.code.trim().toUpperCase() : existing.code,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (await isPrepSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { data, error } = await admin
+      .from("preparation_categories")
+      .update({
+        code: updated.code,
+        name: updated.name,
+        display_order: updated.display_order,
+        is_active: updated.is_active,
+        updated_at: updated.updated_at,
+      })
+      .eq("id", id)
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    await logPreparationAudit({
+      action: "MASTER_CATEGORY_UPDATED",
+      actor_name: actor.name,
+      actor_role: actor.role,
+      original_value: existing,
+      corrected_value: data,
+    });
+    return data as PreparationCategory;
+  }
+
+  const store = readPrepStore();
+  const idx = store.categories.findIndex((c) => c.id === id);
+  if (idx !== -1) store.categories[idx] = updated;
+  writePrepStore(store);
+
+  await logPreparationAudit({
+    action: "MASTER_CATEGORY_UPDATED",
+    actor_name: actor.name,
+    actor_role: actor.role,
+    original_value: existing,
+    corrected_value: updated,
+  });
+
+  return updated;
+}
+
+export async function deletePreparationCategory(
+  id: string,
+  actor: { name: string; role: string }
+): Promise<boolean> {
+  const activeItems = await getPreparationItems(false);
+  const itemsInCat = activeItems.filter((i) => i.category_id === id);
+  if (itemsInCat.length > 0) {
+    throw new Error(
+      `Cannot delete category with ${itemsInCat.length} active preparation item(s). Delete or move them first.`
+    );
+  }
+
+  const now = new Date().toISOString();
+  if (await isPrepSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { error } = await admin
+      .from("preparation_categories")
+      .update({ is_active: false, updated_at: now })
+      .eq("id", id);
+    if (error) throw new Error(error.message);
+  } else {
+    const store = readPrepStore();
+    const idx = store.categories.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      store.categories[idx] = { ...store.categories[idx], is_active: false, updated_at: now };
+      writePrepStore(store);
+    }
+  }
+
+  await logPreparationAudit({
+    action: "MASTER_CATEGORY_DELETED",
+    actor_name: actor.name,
+    actor_role: actor.role,
+    payload: { category_id: id },
+  });
+  return true;
+}
+
+export async function deletePreparationItem(
+  id: string,
+  actor: { name: string; role: string }
+): Promise<boolean> {
+  const all = await getPreparationItems(true);
+  const existing = all.find((i) => i.id === id);
+  if (!existing) throw new Error("Preparation item not found");
+
+  const now = new Date().toISOString();
+  if (await isPrepSupabaseAvailable()) {
+    const admin = getSupabaseAdminClient() as any;
+    const { error } = await admin
+      .from("preparation_items")
+      .update({ is_active: false, updated_at: now })
+      .eq("id", id);
+    if (error) throw new Error(error.message);
+  } else {
+    const store = readPrepStore();
+    const idx = store.items.findIndex((i) => i.id === id);
+    if (idx !== -1) {
+      store.items[idx] = { ...store.items[idx], is_active: false, updated_at: now };
+      writePrepStore(store);
+    }
+  }
+
+  await logPreparationAudit({
+    item_id: id,
+    action: "MASTER_ITEM_DELETED",
+    actor_name: actor.name,
+    actor_role: actor.role,
+    original_value: { name: existing.name, category_id: existing.category_id },
+  });
+  return true;
+}
+
 export async function getPreparationItems(
   includeInactive = false
 ): Promise<PreparationItem[]> {

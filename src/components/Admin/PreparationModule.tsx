@@ -18,6 +18,7 @@ import {
   Save,
   Settings2,
   ShieldAlert,
+  Trash2,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -135,7 +136,7 @@ export default function PreparationModule({
     auditLogs: [],
   });
 
-  // Master Management Modal State
+  // Master Management Modal State (Items & Categories completely separate)
   const [showMasterModal, setShowMasterModal] = useState(false);
   const [editingMasterItem, setEditingMasterItem] = useState<PreparationItem | null>(null);
   const [masterForm, setMasterForm] = useState({
@@ -149,6 +150,20 @@ export default function PreparationModule({
     display_order: "1",
     notes: "",
   });
+
+  const [showPrepCategoryModal, setShowPrepCategoryModal] = useState(false);
+  const [editingPrepCategory, setEditingPrepCategory] = useState<PreparationCategory | null>(null);
+  const [prepCatForm, setPrepCatForm] = useState({
+    code: "",
+    name: "",
+    display_order: "1",
+  });
+
+  const [deleteTarget, setDeleteTarget] = useState<{
+    type: "item" | "category";
+    id: string;
+    name: string;
+  } | null>(null);
 
   const fetchRegister = useCallback(async (date: string) => {
     setLoading(true);
@@ -557,6 +572,67 @@ export default function PreparationModule({
     }
   };
 
+  const handleSavePrepCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const method = editingPrepCategory ? "PUT" : "POST";
+      const bodyPayload: any = {
+        code: prepCatForm.code.trim(),
+        name: prepCatForm.name.trim(),
+        display_order: Number(prepCatForm.display_order) || 1,
+      };
+      if (editingPrepCategory) bodyPayload.id = editingPrepCategory.id;
+
+      const res = await fetch("/api/admin/preparation/categories", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || "Failed to save preparation category");
+
+      setShowPrepCategoryModal(false);
+      setEditingPrepCategory(null);
+      await fetchRegister(selectedDate);
+      setSuccessMsg(
+        editingPrepCategory ? "Preparation category updated." : "New preparation category added."
+      );
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to save preparation category");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const endpoint =
+        deleteTarget.type === "category"
+          ? `/api/admin/preparation/categories?id=${encodeURIComponent(deleteTarget.id)}`
+          : `/api/admin/preparation/items?id=${encodeURIComponent(deleteTarget.id)}`;
+      const res = await fetch(endpoint, { method: "DELETE" });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || "Delete failed");
+      const deletedName = deleteTarget.name;
+      const deletedType = deleteTarget.type;
+      setDeleteTarget(null);
+      await fetchRegister(selectedDate);
+      setSuccessMsg(
+        `${deletedType === "category" ? "Category" : "Preparation item"} "${deletedName}" deleted.`
+      );
+    } catch (err: any) {
+      setDeleteTarget(null);
+      setErrorMsg(err.message || "Delete failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handlePrint = () => {
     window.print();
   };
@@ -596,8 +672,8 @@ export default function PreparationModule({
               </th>
               <th className="py-3 px-2 w-32 text-center">Prepared by</th>
               <th className="py-3 px-2 w-32 text-center">Checked by</th>
-              {isClosed && permissions.canCorrectClosed && (
-                <th className="py-3 px-2 w-16 text-center print:hidden">Fix</th>
+              {((isClosed && permissions.canCorrectClosed) || (!isClosed && permissions.canManageItems)) && (
+                <th className="py-3 px-2 w-16 text-center print:hidden">Action</th>
               )}
             </tr>
           </thead>
@@ -812,6 +888,25 @@ export default function PreparationModule({
                         title="Authorized Historical Correction"
                       >
                         <Edit3 size={13} />
+                      </button>
+                    </td>
+                  )}
+
+                  {!isClosed && permissions.canManageItems && (
+                    <td className="py-2.5 px-2 text-center print:hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            type: "item",
+                            id: row.item_id,
+                            name: row.item_name,
+                          })
+                        }
+                        className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition cursor-pointer"
+                        title="Delete Preparation Item"
+                      >
+                        <Trash2 size={13} />
                       </button>
                     </td>
                   )}
@@ -1129,21 +1224,23 @@ export default function PreparationModule({
                 </div>
               </div>
 
-              {/* Section A: Sauce Preparation (11 items) */}
-              {renderSectionTable(
-                "Sauce Preparation",
-                "Section A",
-                "Sauce / Preparation",
-                sauceEntries
-              )}
-
-              {/* Section B: Food Preparation (12 items) */}
-              {renderSectionTable(
-                "Food Preparation",
-                "Section B",
-                "Food Prep Item",
-                foodEntries
-              )}
+              {/* Dynamic Sections (Section A: Sauce Preparation, Section B: Food Preparation, plus any custom categories) */}
+              {categories.map((cat) => {
+                const catRows = entries
+                  .filter((e) => e.category_id === cat.id)
+                  .map((e) => draftEntries[e.item_id] || e);
+                const col2Header =
+                  cat.id === "prep_cat_sauce"
+                    ? "Sauce / Preparation"
+                    : cat.id === "prep_cat_food"
+                    ? "Food Prep Item"
+                    : `${cat.name} Item`;
+                return (
+                  <React.Fragment key={cat.id}>
+                    {renderSectionTable(cat.name, `Section ${cat.code}`, col2Header, catRows)}
+                  </React.Fragment>
+                );
+              })}
 
               {/* Print-only Signature Area */}
               <div className="hidden print:grid grid-cols-3 gap-8 pt-6 mt-4 border-t border-zinc-300 text-xs">
@@ -1408,115 +1505,218 @@ export default function PreparationModule({
         </div>
       )}
 
-      {/* SUBVIEW 3: MASTER & UNITS MANAGEMENT */}
+      {/* SUBVIEW 3: MASTER & UNITS MANAGEMENT (SEPARATE CATEGORIES & ITEMS) */}
       {subView === "master" && (
-        <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
-          <div className="px-5 py-3.5 bg-[#2C1710] text-[#FFF9F5] flex items-center justify-between">
-            <span className="text-xs font-bold">
-              Preparation Master Items ({items.length}) — Isolated from Raw Inventory
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingMasterItem(null);
-                setMasterForm({
-                  name: "",
-                  category_id: "prep_cat_sauce",
-                  default_unit: "g",
-                  allowed_units: ["g", "kg"],
-                  conversion_factor: "",
-                  conversion_from_unit: "",
-                  conversion_to_unit: "",
-                  display_order: String(items.length + 1),
-                  notes: "",
-                });
-                setShowMasterModal(true);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[#CA340A] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Plus size={14} />
-              <span>Add Prep Item</span>
-            </button>
-          </div>
+        <div className="space-y-6">
+          {/* SECTION 1: PREPARATION CATEGORIES (COMPLETELY SEPARATE FROM ITEMS) */}
+          <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#2C1710] text-[#FFF9F5] flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold block">
+                  Preparation Categories ({categories.length})
+                </span>
+                <span className="text-[11px] text-[#FFF9F5]/75">
+                  Manage Preparation sections separately from Preparation items
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPrepCategory(null);
+                  setPrepCatForm({
+                    code: String.fromCharCode(65 + categories.length),
+                    name: "",
+                    display_order: String(categories.length + 1),
+                  });
+                  setShowPrepCategoryModal(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#CA340A] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={14} />
+                <span>Add Prep Category</span>
+              </button>
+            </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase font-bold text-zinc-600">
-                  <th className="py-2.5 px-4">No.</th>
-                  <th className="py-2.5 px-4">Item Name</th>
-                  <th className="py-2.5 px-4">Section</th>
-                  <th className="py-2.5 px-4">Default Unit</th>
-                  <th className="py-2.5 px-4">Allowed Units</th>
-                  <th className="py-2.5 px-4">Conversion Factor</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {items.map((it) => (
-                  <tr key={it.id} className="hover:bg-zinc-50">
-                    <td className="py-2.5 px-4 font-mono">{it.item_number}</td>
-                    <td className="py-2.5 px-4 font-bold">{it.name}</td>
-                    <td className="py-2.5 px-4">
-                      {it.category_id === "prep_cat_sauce"
-                        ? "Sauce Preparation"
-                        : "Food Preparation"}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono">{it.default_unit}</td>
-                    <td className="py-2.5 px-4 font-mono">{it.allowed_units.join(", ")}</td>
-                    <td className="py-2.5 px-4 font-mono">
-                      {it.conversion_factor
-                        ? `1 ${it.conversion_from_unit} = ${it.conversion_factor} ${it.conversion_to_unit}`
-                        : "Standard / None"}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          it.is_active
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-zinc-200 text-zinc-600"
-                        }`}
-                      >
-                        {it.is_active ? "Active" : "Inactive"}
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {categories.map((cat) => {
+                const catCount = items.filter((i) => i.category_id === cat.id && i.is_active).length;
+                return (
+                  <div
+                    key={cat.id}
+                    className="rounded-xl border border-zinc-200 bg-[#FFF9F5] p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-[#2C1710] text-white text-[10px] font-black">
+                          {cat.code}
+                        </span>
+                        <span className="font-bold text-xs text-zinc-900">{cat.name}</span>
+                      </div>
+                      <span className="text-[11px] text-zinc-500 mt-1 block">
+                        Order #{cat.display_order} · {catCount} active item(s)
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right space-x-2">
+                    </div>
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setEditingMasterItem(it);
-                          setMasterForm({
-                            name: it.name,
-                            category_id: it.category_id,
-                            default_unit: it.default_unit,
-                            allowed_units: it.allowed_units,
-                            conversion_factor: it.conversion_factor
-                              ? String(it.conversion_factor)
-                              : "",
-                            conversion_from_unit: it.conversion_from_unit || "",
-                            conversion_to_unit: it.conversion_to_unit || "",
-                            display_order: String(it.display_order),
-                            notes: it.notes || "",
+                          setEditingPrepCategory(cat);
+                          setPrepCatForm({
+                            code: cat.code,
+                            name: cat.name,
+                            display_order: String(cat.display_order),
                           });
-                          setShowMasterModal(true);
+                          setShowPrepCategoryModal(true);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-[11px] font-bold cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 text-[11px] font-bold hover:bg-zinc-100 cursor-pointer"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleMasterItemActive(it)}
-                        className="px-2.5 py-1 rounded-lg border border-zinc-200 text-[11px] font-bold cursor-pointer"
+                        onClick={() =>
+                          setDeleteTarget({
+                            type: "category",
+                            id: cat.id,
+                            name: cat.name,
+                          })
+                        }
+                        className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
+                        title="Delete Preparation Category"
                       >
-                        {it.is_active ? "Deactivate" : "Activate"}
+                        <Trash2 size={13} />
                       </button>
-                    </td>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* SECTION 2: PREPARATION ITEMS */}
+          <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#2C1710] text-[#FFF9F5] flex items-center justify-between">
+              <span className="text-xs font-bold">
+                Preparation Master Items ({items.length}) — Isolated from Raw Inventory
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMasterItem(null);
+                  setMasterForm({
+                    name: "",
+                    category_id: categories[0]?.id || "prep_cat_sauce",
+                    default_unit: "g",
+                    allowed_units: ["g", "kg"],
+                    conversion_factor: "",
+                    conversion_from_unit: "",
+                    conversion_to_unit: "",
+                    display_order: String(items.length + 1),
+                    notes: "",
+                  });
+                  setShowMasterModal(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#CA340A] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={14} />
+                <span>Add Prep Item</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase font-bold text-zinc-600">
+                    <th className="py-2.5 px-4">No.</th>
+                    <th className="py-2.5 px-4">Item Name</th>
+                    <th className="py-2.5 px-4">Section</th>
+                    <th className="py-2.5 px-4">Default Unit</th>
+                    <th className="py-2.5 px-4">Allowed Units</th>
+                    <th className="py-2.5 px-4">Conversion Factor</th>
+                    <th className="py-2.5 px-4">Status</th>
+                    <th className="py-2.5 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {items.map((it) => {
+                    const catObj = categories.find((c) => c.id === it.category_id);
+                    return (
+                      <tr key={it.id} className="hover:bg-zinc-50">
+                        <td className="py-2.5 px-4 font-mono">{it.item_number}</td>
+                        <td className="py-2.5 px-4 font-bold">{it.name}</td>
+                        <td className="py-2.5 px-4">
+                          {catObj ? `${catObj.code}. ${catObj.name}` : it.category_id}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono">{it.default_unit}</td>
+                        <td className="py-2.5 px-4 font-mono">{it.allowed_units.join(", ")}</td>
+                        <td className="py-2.5 px-4 font-mono">
+                          {it.conversion_factor
+                            ? `1 ${it.conversion_from_unit} = ${it.conversion_factor} ${it.conversion_to_unit}`
+                            : "Standard / None"}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              it.is_active
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-zinc-200 text-zinc-600"
+                            }`}
+                          >
+                            {it.is_active ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMasterItem(it);
+                              setMasterForm({
+                                name: it.name,
+                                category_id: it.category_id,
+                                default_unit: it.default_unit,
+                                allowed_units: it.allowed_units,
+                                conversion_factor: it.conversion_factor
+                                  ? String(it.conversion_factor)
+                                  : "",
+                                conversion_from_unit: it.conversion_from_unit || "",
+                                conversion_to_unit: it.conversion_to_unit || "",
+                                display_order: String(it.display_order),
+                                notes: it.notes || "",
+                              });
+                              setShowMasterModal(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-[11px] font-bold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleMasterItemActive(it)}
+                            className="px-2.5 py-1 rounded-lg border border-zinc-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            {it.is_active ? "Deactivate" : "Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                type: "item",
+                                id: it.id,
+                                name: it.name,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                            <span>Delete</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1713,8 +1913,11 @@ export default function PreparationModule({
                   onChange={(e) => setMasterForm((p) => ({ ...p, category_id: e.target.value }))}
                   className="w-full px-3 py-1.5 rounded-xl border border-zinc-200"
                 >
-                  <option value="prep_cat_sauce">Sauce Preparation</option>
-                  <option value="prep_cat_food">Food Preparation</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code}. {c.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1832,6 +2035,111 @@ export default function PreparationModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* MODAL: ADD / EDIT PREPARATION CATEGORY */}
+      {showPrepCategoryModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSavePrepCategory}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#2C1710]">
+                {editingPrepCategory ? "Edit Preparation Category" : "New Preparation Category"}
+              </h3>
+              <button type="button" onClick={() => setShowPrepCategoryModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1">Code *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={4}
+                  value={prepCatForm.code}
+                  onChange={(e) => setPrepCatForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                  className="w-full px-3 py-1.5 rounded-xl border border-zinc-200 font-mono uppercase"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="font-bold block mb-1">Category Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={prepCatForm.name}
+                  onChange={(e) => setPrepCatForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full px-3 py-1.5 rounded-xl border border-zinc-200"
+                />
+              </div>
+              <div className="col-span-3">
+                <label className="font-bold block mb-1">Display Order</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={prepCatForm.display_order}
+                  onChange={(e) => setPrepCatForm((p) => ({ ...p, display_order: e.target.value }))}
+                  className="w-full px-3 py-1.5 rounded-xl border border-zinc-200"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPrepCategoryModal(false)}
+                className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 rounded-xl bg-[#2C1710] text-white text-xs font-bold cursor-pointer"
+              >
+                {saving ? "Saving..." : "Save Category"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: DELETE CONFIRMATION (ITEM OR CATEGORY) */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-2 text-red-700">
+              <AlertTriangle size={20} />
+              <h3 className="text-base font-extrabold">
+                Delete {deleteTarget.type === "category" ? "Preparation Category" : "Preparation Item"}?
+              </h3>
+            </div>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Are you sure you want to delete{" "}
+              <strong className="text-zinc-900">&ldquo;{deleteTarget.name}&rdquo;</strong>?
+              Historical closed registers will remain preserved in audit history.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={saving}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {saving ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
