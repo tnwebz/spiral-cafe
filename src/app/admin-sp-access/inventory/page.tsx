@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import AdminLayout from "@/components/Admin/AdminLayout";
+import PreparationModule from "@/components/Admin/PreparationModule";
 import { IST_TIMEZONE } from "@/lib/dateUtils";
 import Link from "next/link";
 import {
@@ -32,6 +33,7 @@ import {
   Edit2,
   Archive,
   DollarSign,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import {
@@ -209,7 +211,7 @@ function computeClientFifo(
 export default function AdminInventoryPage() {
   const todayDate = useMemo(() => getKolkataDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
-  const [activeTab, setActiveTab] = useState<"register" | "overview" | "movements" | "master">("register");
+  const [activeTab, setActiveTab] = useState<"register" | "overview" | "movements" | "master" | "preparation">("register");
 
   // Core Data States
   const [loading, setLoading] = useState<boolean>(true);
@@ -1158,6 +1160,18 @@ export default function AdminInventoryPage() {
               <span>Master Catalog</span>
             </button>
 
+            <button
+              onClick={() => setActiveTab("preparation")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                activeTab === "preparation"
+                  ? "bg-[#2C1710] text-[#FFF9F5] shadow-sm"
+                  : "text-[#52525b] hover:bg-[#2C1710]/5"
+              }`}
+            >
+              <UtensilsCrossed size={15} />
+              <span>Preparation</span>
+            </button>
+
             <Link
               href="/admin-sp-access/inventory/analytics"
               className="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap text-[#CA340A] hover:bg-[#CA340A]/10 border border-[#CA340A]/20"
@@ -1963,6 +1977,16 @@ export default function AdminInventoryPage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 5: PREPARATION (SAUCE & FOOD PREPARATION DAILY REGISTER)              */}
+        {/* ========================================================================= */}
+        {activeTab === "preparation" && (
+          <PreparationModule
+            selectedDate={selectedDate}
+            onDateChange={setSelectedDate}
+          />
         )}
 
         {/* ========================================================================= */}
